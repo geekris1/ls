@@ -66,7 +66,14 @@ final class SettingsWindowController: NSWindowController {
             window?.orderOut(nil)
             NSApplication.shared.activate(ignoringOtherApps: true)
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            popover.contentViewController?.view.window?.makeKey()
+            if let popoverWindow = popover.contentViewController?.view.window {
+                popoverWindow.autorecalculatesKeyViewLoop = false
+                popoverWindow.makeKey()
+                popoverWindow.makeFirstResponder(nil)
+                DispatchQueue.main.async {
+                    popoverWindow.makeFirstResponder(nil)
+                }
+            }
         } else {
             showAndActivate()
         }
@@ -76,6 +83,10 @@ final class SettingsWindowController: NSWindowController {
         coordinator.refreshPermissions()
         window?.center()
         window?.makeKeyAndOrderFront(nil)
+        window?.makeFirstResponder(nil)
+        DispatchQueue.main.async { [weak self] in
+            self?.window?.makeFirstResponder(nil)
+        }
         NSApplication.shared.activate(ignoringOtherApps: true)
     }
 }
@@ -139,6 +150,8 @@ struct ControlCenterView: View {
 
     private var headerRow: some View {
         HStack(spacing: 10) {
+            appLogoBadge
+
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(coordinator.config.targetDeviceName ?? "ProximityLock")
@@ -598,6 +611,18 @@ struct ControlCenterView: View {
                         .padding(.top, 2)
                     }
                 }
+            }
+        }
+    }
+
+    private var appLogoBadge: some View {
+        Group {
+            if let iconImage = NSApplication.shared.applicationIconImage {
+                Image(nsImage: iconImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(width: 30, height: 30)
             }
         }
     }

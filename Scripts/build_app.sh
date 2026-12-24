@@ -63,6 +63,10 @@ mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 cp "${BIN_PATH}" "${MACOS_DIR}/ProximityLock"
 chmod +x "${MACOS_DIR}/ProximityLock"
 
+if [ -f "${ROOT_DIR}/Resources/AppIcon.icns" ]; then
+    cp "${ROOT_DIR}/Resources/AppIcon.icns" "${RESOURCES_DIR}/AppIcon.icns"
+fi
+
 cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -74,6 +78,8 @@ cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
     <string>ProximityLock</string>
     <key>CFBundleExecutable</key>
     <string>ProximityLock</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>com.proximitylock.mac</string>
     <key>CFBundleInfoDictionaryVersion</key>

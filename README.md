@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="Resources/AppIcon.png" alt="ProximityLock Logo" width="112" />
+</p>
+
 # ProximityLock
 
 `ProximityLock` 是一款纯 macOS 原生菜单栏应用，通过低功耗蓝牙（BLE）广播信号强度（RSSI）估算你与 iPhone 之间的距离，在离开工位时自动锁屏，坐回电脑桌前时自动解锁。
@@ -90,6 +94,9 @@ unpaired / paused
 ```text
 .
 ├── Package.swift
+├── Resources/
+│   ├── AppIcon.icns                         # macOS 原生应用图标集
+│   └── AppIcon.png                          # 1024x1024 液态玻璃 Logo 原图
 ├── Scripts/
 │   ├── build_app.sh                         # 构建 release 二进制并打包签名 ProximityLock.app
 │   └── run_tests.sh                         # 运行行为单测（兼容 Xcode 与 CommandLineTools-only）
