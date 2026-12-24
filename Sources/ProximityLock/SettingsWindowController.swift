@@ -599,7 +599,7 @@ struct ControlCenterView: View {
 
     private var appLogoBadge: some View {
         Group {
-            if let iconImage = NSApplication.shared.applicationIconImage {
+            if let iconImage = Self.loadBundleAppIcon() {
                 Image(nsImage: iconImage)
                     .resizable()
                     .interpolation(.high)
@@ -607,6 +607,14 @@ struct ControlCenterView: View {
                     .frame(width: 30, height: 30)
             }
         }
+    }
+
+    private static func loadBundleAppIcon() -> NSImage? {
+        if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+           let image = NSImage(contentsOf: url) {
+            return image
+        }
+        return NSApplication.shared.applicationIconImage
     }
 
     private var statusDotColor: Color {

@@ -86,12 +86,11 @@ final class StatusBarController: NSObject {
 
     private func refreshUI() {
         if let button = statusItem.button {
-            let symbolName = symbolName(for: coordinator.phase)
-            if let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: coordinator.phaseDescription) {
-                image.isTemplate = true
-                button.image = image
-                button.imagePosition = .imageLeading
-            }
+            let pose = shibaPose(for: coordinator.phase)
+            let image = MenuBarShibaIcon.image(for: pose)
+            image.accessibilityDescription = coordinator.phaseDescription
+            button.image = image
+            button.imagePosition = .imageLeading
 
             if !coordinator.isPaused,
                coordinator.config.hasTargetDevice,
@@ -114,24 +113,14 @@ final class StatusBarController: NSObject {
         }
     }
 
-    private func symbolName(for phase: ProximityPhase) -> String {
+    private func shibaPose(for phase: ProximityPhase) -> ShibaMenuPose {
         switch phase {
-        case .paused:
-            return "pause.circle"
-        case .unpaired:
-            return "antenna.radiowaves.left.and.right.slash"
-        case .armedNear:
-            return "lock.open.fill"
-        case .locking:
-            return "lock.rotation"
-        case .lockedStay:
-            return "lock.fill"
-        case .lockedAway:
-            return "lock.shield.fill"
-        case .unlocking:
-            return "key.fill"
-        case .unlockCooldown:
-            return "exclamationmark.lock.fill"
+        case .armedNear, .unlocking:
+            return .awake
+        case .locking, .lockedStay, .lockedAway:
+            return .guarding
+        case .paused, .unpaired, .unlockCooldown:
+            return .sleeping
         }
     }
 

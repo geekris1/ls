@@ -114,7 +114,8 @@ unpaired / paused
 │       ├── ActivityLogger.swift             # 独立本地日志写入（~/Library/Logs/ProximityLock/proximitylock.log）
 │       ├── CalibrationSession.swift         # 5 秒坐姿 1 米校准采样器
 │       ├── AppCoordinator.swift             # 状态协调与 0.5s 心跳驱动
-│       ├── StatusBarController.swift        # 菜单栏左键弹出控制面板、右键快捷菜单
+│       ├── StatusBarController.swift        # 菜单栏左键弹出控制面板、右键快捷菜单与动态状态切换
+│       ├── MenuBarShibaIcon.swift           # 顶部菜单栏三姿势小柴犬矢量模板图标（微笑解锁 / 墨镜守护 / 闭眼打盹）
 │       ├── LiquidGlassDesignSystem.swift    # 液态玻璃通透背景、无锯齿液态滑块与距离轨道组件
 │       ├── OnboardingView.swift             # 首次使用内联 3 步权限与设备准备清单
 │       └── SettingsWindowController.swift   # 控制中心风格单页液态玻璃浮窗（NSPopover）
