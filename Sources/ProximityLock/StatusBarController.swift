@@ -14,6 +14,7 @@ final class StatusBarController: NSObject {
     private let deviceInfoItem = NSMenuItem(title: "设备：未绑定", action: nil, keyEquivalent: "")
     private let pauseResumeItem = NSMenuItem(title: "暂停监测", action: #selector(handleTogglePause), keyEquivalent: "p")
     private let calibrateItem = NSMenuItem(title: "立即校准坐姿 (1m)", action: #selector(handleCalibrate), keyEquivalent: "k")
+    private let onboardingItem = NSMenuItem(title: "权限与设备向导…", action: #selector(handleOpenOnboarding), keyEquivalent: "")
     private let settingsItem = NSMenuItem(title: "偏好设置…", action: #selector(handleOpenSettings), keyEquivalent: ",")
     private let quitItem = NSMenuItem(title: "退出 ProximityLock", action: #selector(handleQuit), keyEquivalent: "q")
 
@@ -36,6 +37,7 @@ final class StatusBarController: NSObject {
 
         pauseResumeItem.target = self
         calibrateItem.target = self
+        onboardingItem.target = self
         settingsItem.target = self
         quitItem.target = self
 
@@ -44,6 +46,7 @@ final class StatusBarController: NSObject {
         menu.addItem(.separator())
         menu.addItem(pauseResumeItem)
         menu.addItem(calibrateItem)
+        menu.addItem(onboardingItem)
         menu.addItem(settingsItem)
         menu.addItem(.separator())
         menu.addItem(quitItem)
@@ -146,6 +149,11 @@ final class StatusBarController: NSObject {
         } else {
             coordinator.startSeatedCalibration()
         }
+    }
+
+    @objc private func handleOpenOnboarding() {
+        coordinator.reopenOnboarding()
+        openSettingsAction()
     }
 
     @objc private func handleOpenSettings() {

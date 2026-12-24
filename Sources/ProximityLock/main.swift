@@ -19,7 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         coordinator.start()
 
-        if !coordinator.config.hasTargetDevice {
+        if coordinator.showOnboarding || !coordinator.config.hasTargetDevice {
             settingsController.showAndActivate()
         }
     }

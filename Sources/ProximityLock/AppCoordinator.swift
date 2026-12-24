@@ -33,6 +33,7 @@ final class AppCoordinator: ObservableObject {
     @Published private(set) var calibrationSampleCount: Int = 0
     @Published private(set) var calibrationFeedback: String?
     @Published private(set) var recentEvents: [ActivityEvent] = []
+    @Published var showOnboarding: Bool = false
 
     private let configStore: ConfigStore
     private let keychainStore: KeychainStore
@@ -68,6 +69,7 @@ final class AppCoordinator: ObservableObject {
         self.hasStoredPassword = keychainStore.hasPassword()
         self.accessibilityTrusted = systemController.isAccessibilityTrusted(prompt: false)
         self.isScreenLocked = systemController.isScreenLocked()
+        self.showOnboarding = !configStore.hasCompletedOnboarding
 
         syncScannerTarget()
         wireCallbacks()
@@ -208,6 +210,22 @@ final class AppCoordinator: ObservableObject {
         systemController.openAccessibilitySettings()
     }
 
+    func openBluetoothSettings() {
+        systemController.openBluetoothSettings()
+    }
+
+    func completeOnboarding() {
+        configStore.hasCompletedOnboarding = true
+        showOnboarding = false
+        appendEvent("已完成首次配置引导")
+    }
+
+    func reopenOnboarding() {
+        refreshPermissions()
+        refreshScan()
+        showOnboarding = true
+    }
+
     func refreshPermissions() {
         accessibilityTrusted = systemController.isAccessibilityTrusted(prompt: false)
         hasStoredPassword = keychainStore.hasPassword()
@@ -308,7 +326,8 @@ final class AppCoordinator: ObservableObject {
     private func tick() {
         let now = monotonicNow()
 
-        if now - lastAccessibilityCheckUptime >= 2.0 {
+        let permissionInterval: TimeInterval = showOnboarding ? 0.5 : 2.0
+        if now - lastAccessibilityCheckUptime >= permissionInterval {
             lastAccessibilityCheckUptime = now
             accessibilityTrusted = systemController.isAccessibilityTrusted(prompt: false)
         }

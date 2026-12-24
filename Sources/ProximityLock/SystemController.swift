@@ -143,6 +143,12 @@ final class SystemController {
         }
     }
 
+    func openBluetoothSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     func wakeAndTypePassword(_ password: String) {
         guard !password.isEmpty else { return }
 

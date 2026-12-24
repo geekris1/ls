@@ -4,9 +4,15 @@ import ProximityCore
 final class ConfigStore {
     private let defaults: UserDefaults
     private let storageKey = "com.proximitylock.mac.config.v1"
+    private let onboardingKey = "com.proximitylock.mac.onboardingCompleted.v1"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+    }
+
+    var hasCompletedOnboarding: Bool {
+        get { defaults.bool(forKey: onboardingKey) }
+        set { defaults.set(newValue, forKey: onboardingKey) }
     }
 
     func load() -> ProximityConfig {
