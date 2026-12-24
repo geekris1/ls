@@ -1,0 +1,120 @@
+# ProximityLock
+
+`ProximityLock` 是一款纯 macOS 原生菜单栏应用，通过低功耗蓝牙（BLE）广播信号强度（RSSI）估算你与 iPhone 之间的距离，在离开工位时自动锁屏，坐回电脑桌前时自动解锁。
+
+无需在 iPhone 上安装任何伴随应用。只要 Mac 与 iPhone 登录同一 Apple ID 并开启蓝牙，macOS 会自动将 iPhone 轮换的随机蓝牙地址解析为固定 UUID，持续提供实时 RSSI。
+
+## 功能特性
+
+- **离开自动锁屏**：当滤波后的估算距离持续超过锁屏阈值（默认 `4.0 m`，可调 `1.5 m` 到 `10.0 m`），或连续超时收不到蓝牙广播（默认 `15 s`）时，调用 `SACLockScreenImmediate` 锁屏。
+- **坐回桌前自动解锁**：仅在经历过离开并锁屏后，检测到手机回到近场阈值内（默认 `1.0 m`，可调 `0.3 m` 到 `3.0 m`）且持续停留（默认 `2.0 s`）时，唤醒屏幕并从系统钥匙串读取登录密码完成解锁。
+- **一键坐姿 1 米校准**：按日常坐姿点击校准，采样 5 秒取中位值自动更新环境 1 米基准功率（`txPower`），适配不同工位材质、手机壳与裤兜衰减。
+- **抗抖动与防误锁**：
+  - 采用 0.5 秒时间分桶去重与 5 秒滑动窗口中位值滤波，剔除坐姿时的单包毛刺与同毫秒重复信道包。
+  - 键鼠活跃（默认 3 秒内有输入）或检测到看视频、会议防息屏断言时抑制自动锁屏。
+  - 手动锁屏且人仍在桌前时保持锁定，不会原地误解锁；离开再坐回后才恢复自动解锁。
+  - 解锁失败自动进入 15 秒或 60 秒冷却，需离开重入或手动解锁后重置，防止死循环输错密码。
+- **本地钥匙串加密存储**：macOS 登录密码仅写入本地系统钥匙串（`com.proximitylock.mac`），不落明文文件，不写入日志，且保存后会立即回读校验权限。
+
+## 运行环境要求
+
+- macOS 13 及以上（Apple Silicon 或 Intel）
+- 已安装 Xcode 或 Apple Command Line Tools（Swift 5.8 及以上）
+- Mac 与 iPhone 均开启蓝牙（建议登录同一 Apple ID 以保持稳定设备 UUID 与设备名）
+
+## 快速开始
+
+### 1. 运行核心单元测试
+
+测试套件覆盖真实移动轨迹回放、单包毛刺抑制、同毫秒突发包防绕过、异步锁屏过渡态、陈旧信号防解锁、手动锁屏防原地解锁、键鼠与防息屏保护、解锁失败冷却与配置约束。
+
+```bash
+./Scripts/run_tests.sh
+```
+
+如果本机仅安装了 Command Line Tools（未安装完整 Xcode），脚本会自动使用 `swiftc -warnings-as-errors` 编译并运行 `Tests/ProximityCoreTests/ProximityCoreTests.swift`。
+
+### 2. 构建并打包应用
+
+```bash
+./Scripts/build_app.sh
+```
+
+脚本会编译 release 可执行文件，组装标准菜单栏应用包并完成本地 ad-hoc 签名，产物位于 `build/ProximityLock.app`。
+
+### 3. 启动与首次配置
+
+```bash
+open build/ProximityLock.app
+```
+
+首次启动且尚未绑定设备时，应用会自动弹出偏好设置窗口，同时在顶部菜单栏显示图标。按以下顺序完成配置：
+
+1. 在系统弹窗中授予 **蓝牙权限**。
+2. 在 **设备绑定** 列表中选择你的 iPhone，点击 **绑定**。
+3. 保持平时坐电脑前的姿势与手机位置，点击 **一键坐姿 1 米校准**，等待 5 秒完成环境基准校准。
+4. 如需启用自动解锁，在 **自动解锁与安全** 栏输入 macOS 登录密码并点击 **保存密码**，随后点击 **打开辅助功能设置**，将 `ProximityLock` 添加到辅助功能列表并勾选。
+
+## 距离估算与状态机说明
+
+### 距离换算模型
+
+应用使用 BLE 对数路径损耗模型将滤波后的 RSSI 换算为估算距离：
+
+$$d = 10^{\frac{\text{TxPower} - \text{RSSI}}{10 \cdot n}}$$
+
+默认参数为 `TxPower = -59.0 dBm`、`n = 2.8`，可通过坐姿校准动态更新 `TxPower`。配置层强制保持 `unlockDistanceMeters <= lockDistanceMeters - 0.5`，确保锁屏与解锁之间存在滞回缓冲带。
+
+### 核心状态流转
+
+```text
+unpaired / paused
+      │
+      ▼
+  armedNear ──(手动锁屏)──▶ lockedStay ──(远离确认/丢包超时)──┐
+      │                                                       ▼
+      └────(远离确认/丢包超时且无键鼠活跃)──▶ locking ──▶ lockedAway
+                                               │              │
+                                         (3s未锁回退)   (近场驻留+信号新鲜)
+                                               │              ▼
+                                               └── armedNear ◀─ unlocking
+                                                                   │
+                                                              (3.5s超时失败)
+                                                                   ▼
+                                                            unlockCooldown
+```
+
+## 项目结构
+
+```text
+.
+├── Package.swift
+├── Scripts/
+│   ├── build_app.sh                         # 构建 release 二进制并打包签名 ProximityLock.app
+│   └── run_tests.sh                         # 运行行为单测（兼容 Xcode 与 CommandLineTools-only）
+├── Sources/
+│   ├── ProximityCore/                       # 纯 Swift 领域核心（零 UI/系统框架依赖）
+│   │   ├── DomainTypes.swift                # RSSI、Meters、DistanceModel、ProximityConfig、状态枚举
+│   │   ├── SignalFilter.swift               # 0.5s 时间分桶去重 + 5s 滑动中位值滤波
+│   │   └── ProximityStateMachine.swift      # 确定性状态机
+│   └── ProximityLock/                       # macOS 系统适配与菜单栏应用
+│       ├── main.swift                       # 菜单栏应用入口（LSUIElement）
+│       ├── BLEScanner.swift                 # CoreBluetooth 扫描与设备发现
+│       ├── SystemController.swift           # 锁屏、唤醒、CGEvent 输入、空闲与电源断言检测
+│       ├── KeychainStore.swift              # macOS 钥匙串存取
+│       ├── ConfigStore.swift                # UserDefaults 配置持久化
+│       ├── CalibrationSession.swift         # 5 秒坐姿 1 米校准采样器
+│       ├── AppCoordinator.swift             # 状态协调与 0.5s 心跳驱动
+│       ├── StatusBarController.swift        # 菜单栏图标、实时距离与快捷菜单
+│       └── SettingsWindowController.swift   # SwiftUI 偏好设置窗口
+└── Tests/
+    └── ProximityCoreTests/
+        └── ProximityCoreTests.swift         # 行为单元测试套件
+```
+
+## 安全与使用限制
+
+- **仅适用于锁屏解锁，不适用于冷启动**：FileVault 刚开机尚未登录用户会话时，应用尚未运行，需手动输入密码登录。
+- **电源休眠限制**：笔记本拔电后进入深度休眠时，CPU 会挂起并暂停蓝牙扫描，此时需手动唤醒电脑；插电不休眠模式下可全自动响应。
+- **私有接口与权限说明**：锁屏调用 `login.framework` 的 `SACLockScreenImmediate`，自动解锁依赖 macOS 辅助功能权限通过 `CGEvent` 向锁屏框输入密码。该项目仅供本地自用与学习，不适合上架 Mac App Store。
+- **本地钥匙串安全**：如果你希望零密码存储，可在设置中关闭 **启用回到桌前自动解锁**，只保留离开自动锁屏功能。
