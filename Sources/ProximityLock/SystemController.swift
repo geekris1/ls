@@ -135,12 +135,12 @@ final class SystemController {
         return intervals.min() ?? 0.0
     }
 
-    func hasDisplaySleepPreventor() -> Bool {
+    func activeDisplaySleepPreventorDescription() -> String? {
         var assertionsRef: Unmanaged<CFDictionary>?
         let status = IOPMCopyAssertionsByProcess(&assertionsRef)
         guard status == kIOReturnSuccess,
               let byProcess = assertionsRef?.takeRetainedValue() as? [NSNumber: [[String: Any]]] else {
-            return false
+            return nil
         }
 
         let currentPID = getpid()
@@ -148,19 +148,46 @@ final class SystemController {
             "PreventUserIdleDisplaySleep",
             "NoDisplaySleepAssertion"
         ]
+        let mediaOrMeetingKeywords = [
+            "video", "audio", "media", "meeting", "conference", "zoom",
+            "webrtc", "call", "movie", "play", "stream", "screen",
+            "share", "present", "keynote", "powerpoint", "quicktime",
+            "iina", "vlc", "netflix", "youtube", "bilibili", "tencent", "feishu", "lark"
+        ]
 
         for (pid, assertions) in byProcess {
             if pid.int32Value == currentPID {
                 continue
             }
+            let processName = NSRunningApplication(processIdentifier: pid.int32Value)?.localizedName ?? "PID \(pid.int32Value)"
+            let lowerProcess = processName.lowercased()
             for assertion in assertions {
-                if let assertionType = assertion[kIOPMAssertionTypeKey as String] as? String,
-                   displayPreventorTypes.contains(assertionType) {
-                    return true
+                guard let assertionType = assertion[kIOPMAssertionTypeKey as String] as? String,
+                      displayPreventorTypes.contains(assertionType) else {
+                    continue
+                }
+                let assertionName = (assertion[kIOPMAssertionNameKey as String] as? String)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let lowerName = assertionName.lowercased()
+
+                // Ignore generic always-on Electron/IDE placeholder assertions (e.g. "Electron") that are not media/meetings.
+                if lowerName == "electron" || lowerName == "caffeinate" || lowerName.isEmpty {
+                    continue
+                }
+
+                let matchesMediaOrMeeting = mediaOrMeetingKeywords.contains { keyword in
+                    lowerName.contains(keyword) || lowerProcess.contains(keyword)
+                }
+                if matchesMediaOrMeeting {
+                    return "\(processName) (\(assertionName))"
                 }
             }
         }
-        return false
+        return nil
+    }
+
+    func hasDisplaySleepPreventor() -> Bool {
+        activeDisplaySleepPreventorDescription() != nil
     }
 
     func isAccessibilityTrusted(prompt: Bool) -> Bool {

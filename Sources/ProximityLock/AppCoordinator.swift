@@ -43,6 +43,7 @@ final class AppCoordinator: ObservableObject {
     private var currentTickInterval: TimeInterval = 0
     private var lastAccessibilityCheckUptime: TimeInterval = 0
     private var lastWakeHandleUptime: TimeInterval = -10
+    private var lastSuppressedReason: String?
     private var isStarted = false
     private(set) var isPanelVisible: Bool = false
 
@@ -505,9 +506,10 @@ final class AppCoordinator: ObservableObject {
             minimumRSSI: config.unlockRSSIThreshold
         )
         let idleSeconds = systemController.userIdleSeconds()
-        let displayAsserted = config.preventLockWhenDisplayAsserted
-            ? systemController.hasDisplaySleepPreventor()
-            : false
+        let preventorName: String? = config.preventLockWhenDisplayAsserted
+            ? systemController.activeDisplaySleepPreventorDescription()
+            : nil
+        let displayAsserted = (preventorName != nil)
         let canAttemptUnlock = config.autoUnlockEnabled && hasStoredPassword && accessibilityTrusted
 
         let previousPhase = stateMachine.phase
@@ -527,6 +529,19 @@ final class AppCoordinator: ObservableObject {
         )
 
         let action = stateMachine.step(input: input)
+        if action == .none,
+           stateMachine.phase == .armedNear,
+           let preventorName,
+           let awaySince = stateMachine.awaySince,
+           (now - awaySince) >= config.awayConfirmSeconds {
+            let reason = "远离已确认，因「\(preventorName)」正在播放视频或开会，已抑制本次自动锁屏"
+            if lastSuppressedReason != reason {
+                lastSuppressedReason = reason
+                appendEvent(reason)
+            }
+        } else if action == .lockScreen || stateMachine.awaySince == nil {
+            lastSuppressedReason = nil
+        }
         if phase != stateMachine.phase {
             phase = stateMachine.phase
         }

@@ -162,7 +162,7 @@ public struct ProximityConfig: Codable, Equatable, Sendable {
         nearConfirmSeconds: TimeInterval = 2.0,
         userIdleGuardSeconds: TimeInterval = 3.0,
         autoUnlockEnabled: Bool = true,
-        preventLockWhenDisplayAsserted: Bool = true,
+        preventLockWhenDisplayAsserted: Bool = false,
         distanceModel: DistanceModel = DistanceModel()
     ) {
         self.targetDeviceUUID = targetDeviceUUID
@@ -191,7 +191,7 @@ public struct ProximityConfig: Codable, Equatable, Sendable {
             nearConfirmSeconds: try container.decodeIfPresent(TimeInterval.self, forKey: .nearConfirmSeconds) ?? 2.0,
             userIdleGuardSeconds: try container.decodeIfPresent(TimeInterval.self, forKey: .userIdleGuardSeconds) ?? 3.0,
             autoUnlockEnabled: try container.decodeIfPresent(Bool.self, forKey: .autoUnlockEnabled) ?? true,
-            preventLockWhenDisplayAsserted: try container.decodeIfPresent(Bool.self, forKey: .preventLockWhenDisplayAsserted) ?? true,
+            preventLockWhenDisplayAsserted: try container.decodeIfPresent(Bool.self, forKey: .preventLockWhenDisplayAsserted) ?? false,
             distanceModel: try container.decodeIfPresent(DistanceModel.self, forKey: .distanceModel) ?? DistanceModel()
         )
     }
