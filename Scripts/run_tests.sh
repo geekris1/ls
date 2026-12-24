@@ -104,6 +104,32 @@ public func XCTAssertLessThanOrEqual<T: Comparable>(
     }
 }
 
+public func XCTAssertLessThan<T: Comparable>(
+    _ lhs: T,
+    _ rhs: T,
+    _ message: String = "",
+    file: StaticString = #file,
+    line: UInt = #line
+) {
+    if !(lhs < rhs) {
+        fputs("FAIL \(file):\(line): expected \(lhs) < \(rhs) \(message)\n", stderr)
+        exit(1)
+    }
+}
+
+public func XCTAssertGreaterThan<T: Comparable>(
+    _ lhs: T,
+    _ rhs: T,
+    _ message: String = "",
+    file: StaticString = #file,
+    line: UInt = #line
+) {
+    if !(lhs > rhs) {
+        fputs("FAIL \(file):\(line): expected \(lhs) > \(rhs) \(message)\n", stderr)
+        exit(1)
+    }
+}
+
 public func XCTUnwrap<T>(
     _ value: T?,
     _ message: String = "",
@@ -146,6 +172,10 @@ let tests: [(String, () throws -> Void)] = [
     ("testAsyncLockTransitionWaitsForScreenLockedBeforeLockedAway", suite.testAsyncLockTransitionWaitsForScreenLockedBeforeLockedAway),
     ("testStaleNearSignalCannotUnlock", suite.testStaleNearSignalCannotUnlock),
     ("testDomainPrimitivesAndConfigInvariantsAndDistanceRoundtrip", suite.testDomainPrimitivesAndConfigInvariantsAndDistanceRoundtrip),
+    ("testBluetoothOffSuppressesLockAndNeverRelocksOnManualUnlock", suite.testBluetoothOffSuppressesLockAndNeverRelocksOnManualUnlock),
+    ("testCalibrationModeSuppressesAutoLock", suite.testCalibrationModeSuppressesAutoLock),
+    ("testLockFailureAppliesBackoffInsteadOfTightLoop", suite.testLockFailureAppliesBackoffInsteadOfTightLoop),
+    ("testCalibrationConservativeAnchorKeepsDeskAndPocketInsideUnlockZone", suite.testCalibrationConservativeAnchorKeepsDeskAndPocketInsideUnlockZone),
 ]
 
 var passed = 0

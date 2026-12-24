@@ -15,9 +15,20 @@ enum KeychainStoreError: Error, LocalizedError {
     }
 }
 
+enum KeychainLoadResult: Equatable {
+    case found(String)
+    case notFound
+    case accessDenied(OSStatus)
+}
+
 final class KeychainStore {
-    private let service = "com.proximitylock.mac"
-    private let account = "login-password"
+    private let service: String
+    private let account: String
+
+    init(service: String = "com.proximitylock.mac", account: String = "login-password") {
+        self.service = service
+        self.account = account
+    }
 
     func savePassword(_ password: String) throws {
         guard let data = password.data(using: .utf8) else {
@@ -50,7 +61,7 @@ final class KeychainStore {
         }
     }
 
-    func loadPassword() -> String? {
+    func loadPasswordResult() -> KeychainLoadResult {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -60,10 +71,23 @@ final class KeychainStore {
         ]
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess, let data = result as? Data else {
-            return nil
+        if status == errSecItemNotFound {
+            return .notFound
         }
-        return String(data: data, encoding: .utf8)
+        guard status == errSecSuccess else {
+            return .accessDenied(status)
+        }
+        guard let data = result as? Data, let password = String(data: data, encoding: .utf8) else {
+            return .notFound
+        }
+        return .found(password)
+    }
+
+    func loadPassword() -> String? {
+        if case .found(let password) = loadPasswordResult() {
+            return password
+        }
+        return nil
     }
 
     func deletePassword() {

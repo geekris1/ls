@@ -20,6 +20,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             openOnboardingAction: { [weak settingsController] button in
                 settingsController?.showPopover(relativeTo: button)
+            },
+            closePopoverAction: { [weak settingsController] in
+                settingsController?.closePopover()
             }
         )
         self.statusBarController = statusBar

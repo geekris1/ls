@@ -5,9 +5,19 @@ import ProximityCore
 
 @MainActor
 final class StatusBarController: NSObject {
+    private struct RenderKey: Equatable {
+        let pose: ShibaMenuPose
+        let title: String
+        let isPaused: Bool
+        let isCalibrating: Bool
+        let calibrationPercent: Int
+        let hasTargetDevice: Bool
+    }
+
     private let coordinator: AppCoordinator
     private let togglePopoverAction: (NSStatusBarButton?) -> Void
     private let openOnboardingAction: (NSStatusBarButton?) -> Void
+    private let closePopoverAction: () -> Void
 
     private let statusItem: NSStatusItem
     private let contextMenu = NSMenu()
@@ -18,15 +28,18 @@ final class StatusBarController: NSObject {
     private let quitItem = NSMenuItem(title: "退出 ProximityLock", action: #selector(handleQuit), keyEquivalent: "q")
 
     private var cancellables: Set<AnyCancellable> = []
+    private var lastRenderedKey: RenderKey?
 
     init(
         coordinator: AppCoordinator,
         togglePopoverAction: @escaping (NSStatusBarButton?) -> Void,
-        openOnboardingAction: @escaping (NSStatusBarButton?) -> Void
+        openOnboardingAction: @escaping (NSStatusBarButton?) -> Void,
+        closePopoverAction: @escaping () -> Void = {}
     ) {
         self.coordinator = coordinator
         self.togglePopoverAction = togglePopoverAction
         self.openOnboardingAction = openOnboardingAction
+        self.closePopoverAction = closePopoverAction
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
 
@@ -63,10 +76,9 @@ final class StatusBarController: NSObject {
     }
 
     private func bindCoordinator() {
-        let stateStream = Publishers.CombineLatest4(
+        let stateStream = Publishers.CombineLatest3(
             coordinator.$phase,
             coordinator.$estimatedMeters,
-            coordinator.$filteredRSSI,
             coordinator.$isPaused
         ).map { _ in () }
 
@@ -85,27 +97,41 @@ final class StatusBarController: NSObject {
     }
 
     private func refreshUI() {
+        let pose = shibaPose(for: coordinator.phase)
+        let title: String
+        if !coordinator.isPaused,
+           coordinator.config.hasTargetDevice,
+           let meters = coordinator.estimatedMeters {
+            title = String(format: " %.1fm", meters)
+        } else {
+            title = ""
+        }
+        let calibrationPercent = coordinator.isCalibrating
+            ? Int((coordinator.calibrationProgress * 100).rounded())
+            : -1
+        let renderKey = RenderKey(
+            pose: pose,
+            title: title,
+            isPaused: coordinator.isPaused,
+            isCalibrating: coordinator.isCalibrating,
+            calibrationPercent: calibrationPercent,
+            hasTargetDevice: coordinator.config.hasTargetDevice
+        )
+        guard renderKey != lastRenderedKey else { return }
+        lastRenderedKey = renderKey
+
         if let button = statusItem.button {
-            let pose = shibaPose(for: coordinator.phase)
             let image = MenuBarShibaIcon.image(for: pose)
             image.accessibilityDescription = coordinator.phaseDescription
             button.image = image
             button.imagePosition = .imageLeading
-
-            if !coordinator.isPaused,
-               coordinator.config.hasTargetDevice,
-               let meters = coordinator.estimatedMeters {
-                button.title = String(format: " %.1fm", meters)
-            } else {
-                button.title = ""
-            }
+            button.title = title
         }
 
         pauseResumeItem.title = coordinator.isPaused ? "恢复监测" : "暂停监测"
 
         if coordinator.isCalibrating {
-            let percent = Int((coordinator.calibrationProgress * 100).rounded())
-            calibrateItem.title = "取消校准（\(percent)%）"
+            calibrateItem.title = "取消校准（\(calibrationPercent)%）"
             calibrateItem.isEnabled = true
         } else {
             calibrateItem.title = "校准解锁基准"
@@ -129,7 +155,10 @@ final class StatusBarController: NSObject {
             togglePopoverAction(statusItem.button)
             return
         }
-        if event.type == .rightMouseUp {
+        let isContextMenuTrigger = event.type == .rightMouseUp
+            || (event.type == .leftMouseUp && event.modifierFlags.contains(.control))
+        if isContextMenuTrigger {
+            closePopoverAction()
             statusItem.menu = contextMenu
             statusItem.button?.performClick(nil)
             statusItem.menu = nil

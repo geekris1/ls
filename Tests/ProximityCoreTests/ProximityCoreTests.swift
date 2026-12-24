@@ -28,7 +28,9 @@ final class ProximityCoreTests: XCTestCase {
         hasDisplaySleepPreventor: Bool = false,
         isPaused: Bool = false,
         hasTargetDevice: Bool = true,
-        canAttemptUnlock: Bool = true
+        canAttemptUnlock: Bool = true,
+        isBluetoothPoweredOn: Bool = true,
+        isCalibrating: Bool = false
     ) -> ProximityTickInput {
         ProximityTickInput(
             now: now,
@@ -44,7 +46,9 @@ final class ProximityCoreTests: XCTestCase {
             hasDisplaySleepPreventor: hasDisplaySleepPreventor,
             isPaused: isPaused,
             hasTargetDevice: hasTargetDevice,
-            canAttemptUnlock: canAttemptUnlock
+            canAttemptUnlock: canAttemptUnlock,
+            isBluetoothPoweredOn: isBluetoothPoweredOn,
+            isCalibrating: isCalibrating
         )
     }
 
@@ -476,5 +480,184 @@ final class ProximityCoreTests: XCTestCase {
         XCTAssertEqual(decoded.lockDistanceMeters, 1.6, accuracy: 0.0001)
         XCTAssertEqual(decoded.unlockDistanceMeters, 1.1, accuracy: 0.0001)
         XCTAssertEqual(decoded.awayConfirmSeconds, 2.0, accuracy: 0.0001)
+    }
+
+    func testBluetoothOffSuppressesLockAndNeverRelocksOnManualUnlock() throws {
+        let config = makeDefaultConfig()
+        var filter = SignalFilter()
+        var machine = ProximityStateMachine(config: config, initialPhase: .armedNear)
+
+        // Observe seated signal first, then turn Mac Bluetooth off: must never lock even past signalLostTimeout.
+        filter.record(rssi: try XCTUnwrap(RSSI(rawValue: -48)), at: 0.0)
+        XCTAssertEqual(
+            machine.step(input: makeInput(now: 0.0, filter: filter, config: config, isScreenLocked: false)),
+            .none
+        )
+        for t in stride(from: 1.0, through: 30.0, by: 1.0) {
+            let action = machine.step(input: makeInput(
+                now: t,
+                filter: filter,
+                config: config,
+                isScreenLocked: false,
+                isBluetoothPoweredOn: false
+            ))
+            XCTAssertEqual(action, .none, "Bluetooth off must never trigger lock at t=\(t)")
+            XCTAssertEqual(machine.phase, .armedNear)
+        }
+
+        // Manual unlock while phone is absent (no fresh samples) must NOT re-lock 3s or 30s later.
+        var relockFilter = SignalFilter()
+        var relockMachine = ProximityStateMachine(config: config, initialPhase: .lockedAway)
+        XCTAssertEqual(
+            relockMachine.step(input: makeInput(now: 100.0, filter: relockFilter, config: config, isScreenLocked: false)),
+            .none
+        )
+        XCTAssertEqual(relockMachine.phase, .armedNear)
+
+        // Even with stale signalLost age or nil samples, stay unlocked until phone is actually observed in this session.
+        for t in stride(from: 101.0, through: 130.0, by: 1.0) {
+            let staleInput = ProximityTickInput(
+                now: t,
+                filteredRSSI: nil,
+                lastSampleAge: 25.0,
+                recentNearBucketCount: 0,
+                isScreenLocked: false,
+                userIdleSeconds: 10.0,
+                hasDisplaySleepPreventor: false,
+                isPaused: false,
+                hasTargetDevice: true,
+                canAttemptUnlock: true,
+                isBluetoothPoweredOn: true,
+                isCalibrating: false
+            )
+            XCTAssertEqual(relockMachine.step(input: staleInput), .none, "Must not relock before observing phone at t=\(t)")
+            XCTAssertEqual(relockMachine.phase, .armedNear)
+        }
+
+        // Once phone returns and is observed, then leaves, auto-lock works normally.
+        relockFilter.record(rssi: try XCTUnwrap(RSSI(rawValue: -50)), at: 135.0)
+        XCTAssertEqual(
+            relockMachine.step(input: makeInput(now: 135.0, filter: relockFilter, config: config, isScreenLocked: false)),
+            .none
+        )
+        XCTAssertTrue(relockMachine.hasObservedSignalSinceArmed)
+
+        var lockedAfterReturnAndLeave = false
+        for t in stride(from: 136.0, through: 155.0, by: 1.0) {
+            relockFilter.record(rssi: try XCTUnwrap(RSSI(rawValue: -86)), at: t)
+            let action = relockMachine.step(input: makeInput(
+                now: t,
+                filter: relockFilter,
+                config: config,
+                isScreenLocked: false
+            ))
+            if action == .lockScreen {
+                lockedAfterReturnAndLeave = true
+                break
+            }
+        }
+        XCTAssertTrue(lockedAfterReturnAndLeave)
+    }
+
+    func testCalibrationModeSuppressesAutoLock() throws {
+        let config = makeDefaultConfig()
+        var filter = SignalFilter()
+        var machine = ProximityStateMachine(config: config, initialPhase: .armedNear)
+
+        filter.record(rssi: try XCTUnwrap(RSSI(rawValue: -50)), at: 0.0)
+        _ = machine.step(input: makeInput(now: 0.0, filter: filter, config: config, isScreenLocked: false))
+
+        // Away packets during calibration must never lock.
+        for t in stride(from: 1.0, through: 12.0, by: 1.0) {
+            filter.record(rssi: try XCTUnwrap(RSSI(rawValue: -88)), at: t)
+            let action = machine.step(input: makeInput(
+                now: t,
+                filter: filter,
+                config: config,
+                isScreenLocked: false,
+                isCalibrating: true
+            ))
+            XCTAssertEqual(action, .none, "Must not lock while calibrating at t=\(t)")
+            XCTAssertEqual(machine.phase, .armedNear)
+        }
+
+        // Signal loss timeout during calibration must also never lock.
+        let lostDuringCalibration = machine.step(input: makeInput(
+            now: 30.0,
+            filter: filter,
+            config: config,
+            isScreenLocked: false,
+            isCalibrating: true
+        ))
+        XCTAssertEqual(lostDuringCalibration, .none)
+        XCTAssertEqual(machine.phase, .armedNear)
+    }
+
+    func testLockFailureAppliesBackoffInsteadOfTightLoop() throws {
+        let config = makeDefaultConfig()
+        var filter = SignalFilter()
+        var machine = ProximityStateMachine(config: config, initialPhase: .armedNear)
+
+        // Trigger initial lock at t = 6.0.
+        for t in stride(from: 0.0, through: 6.0, by: 1.0) {
+            filter.record(rssi: try XCTUnwrap(RSSI(rawValue: -86)), at: t)
+            let action = machine.step(input: makeInput(now: t, filter: filter, config: config, isScreenLocked: false))
+            if t == 6.0 {
+                XCTAssertEqual(action, .lockScreen)
+            } else {
+                XCTAssertEqual(action, .none)
+            }
+        }
+        XCTAssertEqual(machine.phase, .locking(attemptStartedAt: 6.0))
+
+        // Lock attempt times out at t = 9.0 without screen locking -> enters 15s backoff until t = 24.0.
+        filter.record(rssi: try XCTUnwrap(RSSI(rawValue: -86)), at: 9.0)
+        XCTAssertEqual(
+            machine.step(input: makeInput(now: 9.0, filter: filter, config: config, isScreenLocked: false)),
+            .none
+        )
+        XCTAssertEqual(machine.phase, .armedNear)
+
+        // Must NOT retry lock during [9.5, 23.5].
+        for t in stride(from: 9.5, through: 23.5, by: 0.5) {
+            filter.record(rssi: try XCTUnwrap(RSSI(rawValue: -86)), at: t)
+            let action = machine.step(input: makeInput(now: t, filter: filter, config: config, isScreenLocked: false))
+            XCTAssertEqual(action, .none, "Must stay in lock failure backoff at t=\(t)")
+            XCTAssertEqual(machine.phase, .armedNear)
+        }
+
+        // At t = 24.0 (backoff elapsed while still away), retries lock once.
+        filter.record(rssi: try XCTUnwrap(RSSI(rawValue: -86)), at: 24.0)
+        let retryAction = machine.step(input: makeInput(now: 24.0, filter: filter, config: config, isScreenLocked: false))
+        XCTAssertEqual(retryAction, .lockScreen)
+        XCTAssertEqual(machine.phase, .locking(attemptStartedAt: 24.0))
+    }
+
+    func testCalibrationConservativeAnchorKeepsDeskAndPocketInsideUnlockZone() throws {
+        // Pocket samples around -39 dBm; 35th percentile index for 5 samples = floor(4 * 0.35) = 1 -> -39.0 dBm.
+        let pocketSamples: [Double] = [-37.0, -38.0, -39.0, -39.0, -40.0]
+        let calibrated = try XCTUnwrap(
+            DistanceModel.calibrated(
+                fromSeatedSamples: pocketSamples,
+                pathLossExponent: 2.8,
+                anchorMeters: 0.5
+            )
+        )
+
+        XCTAssertEqual(calibrated.measuredSeatRSSI, -39.0, accuracy: 0.0001)
+        let expectedTxPower = -39.0 + 10.0 * 2.8 * log10(0.5)
+        XCTAssertEqual(calibrated.model.txPower, expectedTxPower, accuracy: 0.0001)
+
+        // Pocket signal (-39 dBm) lands right at the 0.5m anchor.
+        let pocketMeters = calibrated.model.meters(forRSSIValue: -39.0).value
+        XCTAssertEqual(pocketMeters, 0.5, accuracy: 0.01)
+
+        // Desk signal (-46 dBm) stays comfortably inside the default 1.0m unlock zone.
+        let deskMeters = calibrated.model.meters(forRSSIValue: -46.0).value
+        XCTAssertLessThan(deskMeters, 1.0)
+
+        // Away signal (-81 dBm) clearly exceeds the default 4.0m lock zone.
+        let awayMeters = calibrated.model.meters(forRSSIValue: -81.0).value
+        XCTAssertGreaterThan(awayMeters, 4.0)
     }
 }

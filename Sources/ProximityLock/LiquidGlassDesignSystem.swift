@@ -317,7 +317,7 @@ struct LiquidSlider: View {
     let range: ClosedRange<Double>
     let step: Double
 
-    @State private var isDragging = false
+    @GestureState private var isDragging = false
 
     init(value: Binding<Double>, in range: ClosedRange<Double>, step: Double) {
         self._value = value
@@ -376,16 +376,15 @@ struct LiquidSlider: View {
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
+                    .updating($isDragging) { _, state, _ in
+                        state = true
+                    }
                     .onChanged { gesture in
-                        isDragging = true
                         let x = min(max(gesture.location.x - knobWidth * 0.5, 0), travel)
                         let ratio = Double(x / travel)
                         let raw = range.lowerBound + ratio * (range.upperBound - range.lowerBound)
                         let stepped = (raw / step).rounded() * step
                         value = min(max(stepped, range.lowerBound), range.upperBound)
-                    }
-                    .onEnded { _ in
-                        isDragging = false
                     }
             )
         }

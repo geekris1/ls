@@ -27,19 +27,24 @@ final class AppCoordinator: ObservableObject {
     @Published private(set) var calibrationSampleCount: Int = 0
     @Published private(set) var calibrationFeedback: String?
     @Published var showOnboarding: Bool = false
+    @Published var checklistDismissed: Bool = false
 
     private let configStore: ConfigStore
     private let keychainStore: KeychainStore
     private let systemController: SystemController
     private let bleScanner: BLEScanner
     private let activityLogger: ActivityLogger
+    private let keychainQueue = DispatchQueue(label: "com.proximitylock.keychain", qos: .userInitiated)
 
     private var signalFilter = SignalFilter()
     private var stateMachine: ProximityStateMachine
     private var calibrationSession = CalibrationSession()
     private var tickTimer: Timer?
+    private var currentTickInterval: TimeInterval = 0
     private var lastAccessibilityCheckUptime: TimeInterval = 0
+    private var lastWakeHandleUptime: TimeInterval = -10
     private var isStarted = false
+    private(set) var isPanelVisible: Bool = false
 
     init(
         configStore: ConfigStore = ConfigStore(),
@@ -73,22 +78,32 @@ final class AppCoordinator: ObservableObject {
         guard !isStarted else { return }
         isStarted = true
 
+        bleScanner.isDiscoveringDeviceList = isPanelVisible
         bleScanner.start()
         appendEvent("ProximityLock 已启动，正在扫描附近蓝牙设备")
 
-        tickTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.tick()
-            }
-        }
+        rescheduleTickTimerIfNeeded()
         tick()
     }
 
     func stop() {
         tickTimer?.invalidate()
         tickTimer = nil
+        currentTickInterval = 0
         bleScanner.stop()
+        systemController.cancelPendingUnlock()
         isStarted = false
+    }
+
+    func setPanelVisible(_ visible: Bool) {
+        guard isPanelVisible != visible else { return }
+        isPanelVisible = visible
+        bleScanner.isDiscoveringDeviceList = visible
+        if visible {
+            refreshPermissions()
+            tick()
+        }
+        rescheduleTickTimerIfNeeded()
     }
 
     func updateConfig(_ mutate: (inout ProximityConfig) -> Void) {
@@ -103,9 +118,13 @@ final class AppCoordinator: ObservableObject {
     }
 
     func bindDevice(_ device: DiscoveredDevice) {
+        let isDifferentDevice = config.targetDeviceUUID?.caseInsensitiveCompare(device.id.uuidString) != .orderedSame
         updateConfig { cfg in
             cfg.targetDeviceUUID = device.id.uuidString
             cfg.targetDeviceName = device.displayName
+            if isDifferentDevice {
+                cfg.distanceModel = DistanceModel()
+            }
         }
         signalFilter.reset()
         stateMachine.resetTimers()
@@ -114,9 +133,12 @@ final class AppCoordinator: ObservableObject {
         lastSampleAge = nil
         calibrationSession.cancel()
         isCalibrating = false
+        calibrationProgress = 0.0
+        calibrationSampleCount = 0
         calibrationFeedback = nil
         appendEvent("已绑定设备：\(device.displayName)")
         tick()
+        rescheduleTickTimerIfNeeded()
     }
 
     func unbindDevice() {
@@ -132,8 +154,12 @@ final class AppCoordinator: ObservableObject {
         lastSampleAge = nil
         calibrationSession.cancel()
         isCalibrating = false
+        calibrationProgress = 0.0
+        calibrationSampleCount = 0
+        calibrationFeedback = nil
         appendEvent("已解绑\(oldName)")
         tick()
+        rescheduleTickTimerIfNeeded()
     }
 
     func refreshScan() {
@@ -152,11 +178,18 @@ final class AppCoordinator: ObservableObject {
         }
         let now = monotonicNow()
         calibrationSession.start(at: now)
+        if let age = signalFilter.lastSampleAge(at: now),
+           age <= 2.5,
+           let recentFiltered = signalFilter.filteredRSSI(at: now),
+           let seeded = RSSI(rawValue: Int(recentFiltered.rounded())) {
+            calibrationSession.record(rssi: seeded)
+        }
         isCalibrating = true
         calibrationProgress = 0.0
-        calibrationSampleCount = 0
-        calibrationFeedback = "请将手机放在桌前或裤兜静置 5 秒…"
+        calibrationSampleCount = calibrationSession.samples.count
+        calibrationFeedback = "请将手机放在桌前或裤兜静置 6 秒…"
         appendEvent("开始解锁基准校准")
+        rescheduleTickTimerIfNeeded()
     }
 
     func cancelCalibration() {
@@ -167,6 +200,7 @@ final class AppCoordinator: ObservableObject {
         calibrationSampleCount = 0
         calibrationFeedback = "已取消校准"
         appendEvent("已取消解锁基准校准")
+        rescheduleTickTimerIfNeeded()
     }
 
     func savePassword(_ password: String) -> String? {
@@ -205,7 +239,7 @@ final class AppCoordinator: ObservableObject {
     }
 
     func openBluetoothSettings() {
-        systemController.openBluetoothSettings()
+        systemController.openBluetoothSettings(forPrivacy: bluetoothState == .unauthorized)
     }
 
     func openLogFile() {
@@ -218,6 +252,7 @@ final class AppCoordinator: ObservableObject {
 
     func completeOnboarding() {
         configStore.hasCompletedOnboarding = true
+        checklistDismissed = true
         showOnboarding = false
         appendEvent("已完成首次配置引导")
     }
@@ -225,12 +260,19 @@ final class AppCoordinator: ObservableObject {
     func reopenOnboarding() {
         refreshPermissions()
         refreshScan()
+        checklistDismissed = false
         showOnboarding = true
     }
 
     func refreshPermissions() {
-        accessibilityTrusted = systemController.isAccessibilityTrusted(prompt: false)
-        hasStoredPassword = keychainStore.hasPassword()
+        let trusted = systemController.isAccessibilityTrusted(prompt: false)
+        if accessibilityTrusted != trusted {
+            accessibilityTrusted = trusted
+        }
+        let stored = keychainStore.hasPassword()
+        if hasStoredPassword != stored {
+            hasStoredPassword = stored
+        }
     }
 
     var bluetoothStateDescription: String {
@@ -274,14 +316,27 @@ final class AppCoordinator: ObservableObject {
         bleScanner.onStateChange = { [weak self] state in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.bluetoothState = state
+                if self.bluetoothState != state {
+                    self.bluetoothState = state
+                }
+                if state != .poweredOn {
+                    self.signalFilter.reset()
+                    self.stateMachine.resetTimers()
+                    if self.filteredRSSI != nil { self.filteredRSSI = nil }
+                    if self.estimatedMeters != nil { self.estimatedMeters = nil }
+                    if self.lastSampleAge != nil { self.lastSampleAge = nil }
+                }
                 self.appendEvent("蓝牙状态变更为：\(self.bluetoothStateDescription)")
+                self.tick()
             }
         }
 
         bleScanner.onDevicesUpdated = { [weak self] devices in
             Task { @MainActor [weak self] in
-                self?.discoveredDevices = devices
+                guard let self else { return }
+                if self.discoveredDevices != devices {
+                    self.discoveredDevices = devices
+                }
             }
         }
 
@@ -291,14 +346,55 @@ final class AppCoordinator: ObservableObject {
             }
         }
 
+        bleScanner.onScanWatchdogRestart = { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.appendEvent("蓝牙扫描 45 秒未收到任何外设广播，看门狗已自动重启扫描")
+            }
+        }
+
         systemController.onScreenLockStateChanged = { [weak self] locked in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.isScreenLocked = locked
+                let wasLocked = self.isScreenLocked
+                if self.isScreenLocked != locked {
+                    self.isScreenLocked = locked
+                }
+                if wasLocked && !locked {
+                    self.handleScreenUnlockedTransition()
+                }
                 self.appendEvent(locked ? "检测到屏幕已锁定" : "检测到屏幕已解锁")
                 self.tick()
             }
         }
+
+        systemController.onSystemDidWake = { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.handleSystemDidWake()
+            }
+        }
+    }
+
+    private func handleScreenUnlockedTransition() {
+        systemController.cancelPendingUnlock()
+        signalFilter.reset()
+        if filteredRSSI != nil { filteredRSSI = nil }
+        if estimatedMeters != nil { estimatedMeters = nil }
+        if lastSampleAge != nil { lastSampleAge = nil }
+    }
+
+    private func handleSystemDidWake() {
+        let now = monotonicNow()
+        guard now - lastWakeHandleUptime >= 1.0 else { return }
+        lastWakeHandleUptime = now
+
+        signalFilter.reset()
+        stateMachine.resetTimers()
+        if filteredRSSI != nil { filteredRSSI = nil }
+        if estimatedMeters != nil { estimatedMeters = nil }
+        if lastSampleAge != nil { lastSampleAge = nil }
+        bleScanner.refreshScan()
+        appendEvent("检测到系统唤醒，已重置信号缓冲并刷新蓝牙扫描")
+        tick()
     }
 
     private func syncScannerTarget() {
@@ -312,7 +408,10 @@ final class AppCoordinator: ObservableObject {
 
         if calibrationSession.isRunning {
             calibrationSession.record(rssi: rssi)
-            calibrationSampleCount = calibrationSession.samples.count
+            let count = calibrationSession.samples.count
+            if calibrationSampleCount != count {
+                calibrationSampleCount = count
+            }
         }
 
         if let resolvedName,
@@ -328,15 +427,24 @@ final class AppCoordinator: ObservableObject {
     private func tick() {
         let now = monotonicNow()
 
-        let permissionInterval: TimeInterval = showOnboarding ? 0.5 : 2.0
+        let permissionInterval: TimeInterval = (isPanelVisible && showOnboarding) ? 0.5 : 2.0
         if now - lastAccessibilityCheckUptime >= permissionInterval {
             lastAccessibilityCheckUptime = now
-            accessibilityTrusted = systemController.isAccessibilityTrusted(prompt: false)
+            let trusted = systemController.isAccessibilityTrusted(prompt: false)
+            if accessibilityTrusted != trusted {
+                accessibilityTrusted = trusted
+            }
         }
 
         if calibrationSession.isRunning {
-            calibrationProgress = calibrationSession.progress(at: now)
-            calibrationSampleCount = calibrationSession.samples.count
+            let roundedProgress = (calibrationSession.progress(at: now) * 50).rounded() / 50
+            if calibrationProgress != roundedProgress {
+                calibrationProgress = roundedProgress
+            }
+            let sampleCount = calibrationSession.samples.count
+            if calibrationSampleCount != sampleCount {
+                calibrationSampleCount = sampleCount
+            }
             if let result = calibrationSession.finishIfReady(
                 at: now,
                 pathLossExponent: config.distanceModel.pathLossExponent
@@ -353,24 +461,43 @@ final class AppCoordinator: ObservableObject {
                     calibrationFeedback = "校准完成（采样 \(sampleCount) 次），已更新桌前解锁基准"
                     appendEvent("解锁基准校准完成：桌前采样 \(seatFormatted)，基准参数 \(txFormatted)（采样 \(sampleCount) 次）")
                 case .failedInsufficientSamples(let sampleCount):
-                    calibrationFeedback = "校准失败：5 秒内仅收到 \(sampleCount) 个信号包，请确认手机在桌前且蓝牙已开启"
+                    calibrationFeedback = "校准失败：6 秒内仅收到 \(sampleCount) 个信号包，请确认手机在桌前且蓝牙已开启"
                     appendEvent("解锁基准校准失败：样本不足（\(sampleCount) 个）")
                 }
+                rescheduleTickTimerIfNeeded()
             }
+        }
+
+        let locked = systemController.isScreenLocked()
+        let wasLocked = isScreenLocked
+        if isScreenLocked != locked {
+            isScreenLocked = locked
+        }
+        if wasLocked && !locked {
+            handleScreenUnlockedTransition()
         }
 
         let currentFiltered = signalFilter.filteredRSSI(at: now)
         let currentAge = signalFilter.lastSampleAge(at: now)
-        filteredRSSI = currentFiltered
-        lastSampleAge = currentAge
-        if let currentFiltered {
-            estimatedMeters = config.distanceModel.meters(forRSSIValue: currentFiltered).value
-        } else {
-            estimatedMeters = nil
+
+        let roundedFiltered = currentFiltered.map { ($0 * 10).rounded() / 10 }
+        if filteredRSSI != roundedFiltered {
+            filteredRSSI = roundedFiltered
         }
 
-        let locked = systemController.isScreenLocked()
-        isScreenLocked = locked
+        let nextMeters = currentFiltered.map {
+            (config.distanceModel.meters(forRSSIValue: $0).value * 100).rounded() / 100
+        }
+        if estimatedMeters != nextMeters {
+            estimatedMeters = nextMeters
+        }
+
+        if isPanelVisible {
+            let roundedAge = currentAge.map { ($0 * 2).rounded() / 2 }
+            if lastSampleAge != roundedAge {
+                lastSampleAge = roundedAge
+            }
+        }
 
         let recentNearBuckets = signalFilter.distinctBucketCount(
             since: now - signalFilter.windowSeconds,
@@ -394,17 +521,50 @@ final class AppCoordinator: ObservableObject {
             hasDisplaySleepPreventor: displayAsserted,
             isPaused: isPaused,
             hasTargetDevice: config.hasTargetDevice,
-            canAttemptUnlock: canAttemptUnlock
+            canAttemptUnlock: canAttemptUnlock,
+            isBluetoothPoweredOn: bluetoothState == .poweredOn,
+            isCalibrating: isCalibrating
         )
 
         let action = stateMachine.step(input: input)
-        phase = stateMachine.phase
+        if phase != stateMachine.phase {
+            phase = stateMachine.phase
+        }
 
         if phase != previousPhase {
             appendEvent("状态切换：\(Self.describe(phase: previousPhase)) → \(Self.describe(phase: phase))")
+            rescheduleTickTimerIfNeeded()
         }
 
         execute(action: action)
+    }
+
+    private func desiredTickInterval() -> TimeInterval {
+        if isPanelVisible || isCalibrating {
+            return 0.5
+        }
+        switch phase {
+        case .locking, .unlocking:
+            return 0.5
+        default:
+            return 1.0
+        }
+    }
+
+    private func rescheduleTickTimerIfNeeded() {
+        guard isStarted else { return }
+        let targetInterval = desiredTickInterval()
+        guard tickTimer == nil || currentTickInterval != targetInterval else { return }
+
+        tickTimer?.invalidate()
+        currentTickInterval = targetInterval
+        let timer = Timer.scheduledTimer(withTimeInterval: targetInterval, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.tick()
+            }
+        }
+        timer.tolerance = targetInterval * 0.2
+        tickTimer = timer
     }
 
     private func execute(action: ProximityAction) {
@@ -419,13 +579,35 @@ final class AppCoordinator: ObservableObject {
                 appendEvent("无法自动解锁：缺少辅助功能权限")
                 return
             }
-            guard let password = keychainStore.loadPassword(), !password.isEmpty else {
-                hasStoredPassword = false
-                appendEvent("无法自动解锁：钥匙串中未保存登录密码")
-                return
+            let keychain = keychainStore
+            let system = systemController
+            keychainQueue.async { [weak self] in
+                let result = keychain.loadPasswordResult()
+                switch result {
+                case .found(let password):
+                    guard !password.isEmpty else {
+                        Task { @MainActor [weak self] in
+                            self?.hasStoredPassword = false
+                            self?.appendEvent("无法自动解锁：钥匙串中保存的登录密码为空")
+                        }
+                        return
+                    }
+                    guard system.isScreenLocked() else { return }
+                    system.wakeAndTypePassword(password)
+                    Task { @MainActor [weak self] in
+                        self?.appendEvent("回到桌前确认，正在唤醒并自动解锁")
+                    }
+                case .notFound:
+                    Task { @MainActor [weak self] in
+                        self?.hasStoredPassword = false
+                        self?.appendEvent("无法自动解锁：钥匙串中未保存登录密码")
+                    }
+                case .accessDenied(let status):
+                    Task { @MainActor [weak self] in
+                        self?.appendEvent("无法自动解锁：钥匙串访问被拒绝 (OSStatus: \(status))")
+                    }
+                }
             }
-            appendEvent("回到桌前确认，正在唤醒并自动解锁")
-            systemController.wakeAndTypePassword(password)
         }
     }
 

@@ -4,9 +4,10 @@ import ProximityCore
 import SwiftUI
 
 @MainActor
-final class SettingsWindowController: NSWindowController {
+final class SettingsWindowController: NSWindowController, NSPopoverDelegate, NSWindowDelegate {
     private let popover: NSPopover
     private let coordinator: AppCoordinator
+    private var fallbackWindow: NSWindow?
 
     init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
@@ -15,36 +16,10 @@ final class SettingsWindowController: NSWindowController {
         popover.contentSize = NSSize(width: 376, height: 564)
         popover.behavior = .transient
         popover.animates = true
-        popover.contentViewController = NSHostingController(
-            rootView: ControlCenterView(coordinator: coordinator, onQuit: {
-                coordinator.stop()
-                NSApplication.shared.terminate(nil)
-            })
-        )
         self.popover = popover
 
-        let fallbackWindow = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 376, height: 564),
-            styleMask: [.titled, .closable, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
-        )
-        fallbackWindow.title = "ProximityLock"
-        fallbackWindow.titleVisibility = .hidden
-        fallbackWindow.titlebarAppearsTransparent = true
-        fallbackWindow.isOpaque = false
-        fallbackWindow.backgroundColor = .clear
-        fallbackWindow.isMovableByWindowBackground = true
-        fallbackWindow.isReleasedWhenClosed = false
-        fallbackWindow.center()
-        fallbackWindow.contentView = NSHostingView(
-            rootView: ControlCenterView(coordinator: coordinator, onQuit: {
-                coordinator.stop()
-                NSApplication.shared.terminate(nil)
-            })
-        )
-
-        super.init(window: fallbackWindow)
+        super.init(window: nil)
+        self.popover.delegate = self
     }
 
     @available(*, unavailable)
@@ -60,10 +35,31 @@ final class SettingsWindowController: NSWindowController {
         showPopover(relativeTo: button)
     }
 
+    func closePopover() {
+        if popover.isShown {
+            popover.performClose(nil)
+        }
+    }
+
     func showPopover(relativeTo button: NSStatusBarButton?) {
         coordinator.refreshPermissions()
+        if popover.isShown {
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            if let popoverWindow = popover.contentViewController?.view.window {
+                popoverWindow.makeKeyAndOrderFront(nil)
+            }
+            return
+        }
         if let button, button.window != nil {
-            window?.orderOut(nil)
+            fallbackWindow?.orderOut(nil)
+            if popover.contentViewController == nil {
+                popover.contentViewController = NSHostingController(
+                    rootView: ControlCenterView(coordinator: coordinator, onQuit: { [weak coordinator] in
+                        coordinator?.stop()
+                        NSApplication.shared.terminate(nil)
+                    })
+                )
+            }
             NSApplication.shared.activate(ignoringOtherApps: true)
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             if let popoverWindow = popover.contentViewController?.view.window {
@@ -81,13 +77,59 @@ final class SettingsWindowController: NSWindowController {
 
     func showAndActivate() {
         coordinator.refreshPermissions()
-        window?.center()
-        window?.makeKeyAndOrderFront(nil)
-        window?.makeFirstResponder(nil)
-        DispatchQueue.main.async { [weak self] in
-            self?.window?.makeFirstResponder(nil)
+        let window = ensureFallbackWindow()
+        coordinator.setPanelVisible(true)
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(nil)
+        DispatchQueue.main.async { [weak window] in
+            window?.makeFirstResponder(nil)
         }
         NSApplication.shared.activate(ignoringOtherApps: true)
+    }
+
+    private func ensureFallbackWindow() -> NSWindow {
+        if let existing = fallbackWindow {
+            return existing
+        }
+        let created = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 376, height: 564),
+            styleMask: [.titled, .closable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        created.title = "ProximityLock"
+        created.titleVisibility = .hidden
+        created.titlebarAppearsTransparent = true
+        created.isOpaque = false
+        created.backgroundColor = .clear
+        created.isMovableByWindowBackground = true
+        created.isReleasedWhenClosed = false
+        created.delegate = self
+        created.contentView = NSHostingView(
+            rootView: ControlCenterView(coordinator: coordinator, onQuit: { [weak coordinator] in
+                coordinator?.stop()
+                NSApplication.shared.terminate(nil)
+            })
+        )
+        self.fallbackWindow = created
+        self.window = created
+        return created
+    }
+
+    func popoverWillShow(_ notification: Notification) {
+        coordinator.setPanelVisible(true)
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        coordinator.setPanelVisible(false)
+        popover.contentViewController = nil
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if (notification.object as? NSWindow) === fallbackWindow {
+            coordinator.setPanelVisible(false)
+        }
     }
 }
 
@@ -115,6 +157,12 @@ struct ControlCenterView: View {
 
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 10) {
+                        if showDevicePicker {
+                            LiquidSection(padding: 14) {
+                                compactDevicePicker
+                            }
+                        }
+
                         if shouldShowChecklist {
                             SetupChecklistSection(coordinator: coordinator)
                         }
@@ -138,9 +186,10 @@ struct ControlCenterView: View {
     }
 
     private var shouldShowChecklist: Bool {
-        coordinator.showOnboarding
-            || coordinator.bluetoothState != .poweredOn
-            || !coordinator.config.hasTargetDevice
+        !coordinator.checklistDismissed
+            && (coordinator.showOnboarding
+                || coordinator.bluetoothState != .poweredOn
+                || !coordinator.config.hasTargetDevice)
     }
 
     private var headerRow: some View {
@@ -230,11 +279,6 @@ struct ControlCenterView: View {
                     unlockMeters: coordinator.config.unlockDistanceMeters,
                     lockMeters: coordinator.config.lockDistanceMeters
                 )
-
-                if showDevicePicker {
-                    Divider().opacity(0.3)
-                    compactDevicePicker
-                }
             }
         }
     }
@@ -248,6 +292,9 @@ struct ControlCenterView: View {
                 if coordinator.config.hasTargetDevice {
                     Button("解绑") {
                         coordinator.unbindDevice()
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            showDevicePicker = false
+                        }
                     }
                     .buttonStyle(LiquidCapsuleButtonStyle(role: .destructive, compact: true))
                 }
@@ -309,25 +356,20 @@ struct ControlCenterView: View {
     private var distanceControlsSection: some View {
         LiquidSection(padding: 14) {
             VStack(alignment: .leading, spacing: 12) {
-                let unlockMax = min(
-                    ProximityConfig.unlockDistanceRange.upperBound,
-                    coordinator.config.lockDistanceMeters - ProximityConfig.minimumHysteresisMeters
-                )
                 compactSliderRow(
                     title: "坐下解锁距离",
                     valueText: String(format: "%.1f m", coordinator.config.unlockDistanceMeters),
                     value: Binding(
                         get: { coordinator.config.unlockDistanceMeters },
                         set: { newValue in
+                            let maxAllowed = coordinator.config.lockDistanceMeters - ProximityConfig.minimumHysteresisMeters
+                            let clamped = min(newValue, maxAllowed)
                             coordinator.updateConfig { cfg in
-                                cfg.unlockDistanceMeters = (newValue * 10).rounded() / 10
+                                cfg.unlockDistanceMeters = (clamped * 10).rounded() / 10
                             }
                         }
                     ),
-                    range: ProximityConfig.unlockDistanceRange.lowerBound ... max(
-                        ProximityConfig.unlockDistanceRange.lowerBound,
-                        unlockMax
-                    ),
+                    range: ProximityConfig.unlockDistanceRange,
                     step: 0.1
                 )
 
@@ -353,7 +395,7 @@ struct ControlCenterView: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text("解锁基准校准")
                                 .font(.system(size: 12.5, weight: .medium))
-                            Text("将手机放桌前或裤兜，静置 5 秒标定桌前基准")
+                            Text("将手机放桌前或裤兜，静置 6 秒标定桌前基准")
                                 .font(.system(size: 11))
                                 .foregroundColor(LiquidPalette.secondaryText(colorScheme))
                         }
@@ -369,14 +411,14 @@ struct ControlCenterView: View {
                             }
                             .buttonStyle(LiquidCapsuleButtonStyle(role: .primary, compact: true))
                             .disabled(!coordinator.config.hasTargetDevice)
-                            .help("把手机放在桌前或裤兜等常用位置静置 5 秒，标定桌前解锁基准")
+                            .help("把手机放在桌前或裤兜等常用位置静置 6 秒，标定桌前解锁基准")
                         }
                     }
 
                     if coordinator.isCalibrating {
                         ProgressView(value: coordinator.calibrationProgress)
                             .progressViewStyle(.linear)
-                        Text("保持手机在桌前或裤兜静置 5 秒，已采集 \(coordinator.calibrationSampleCount) 个信号包…")
+                        Text("保持手机在桌前或裤兜静置 6 秒，已采集 \(coordinator.calibrationSampleCount) 个信号包…")
                             .font(.system(size: 11))
                             .foregroundColor(LiquidPalette.secondaryText(colorScheme))
                     } else if let feedback = coordinator.calibrationFeedback {
@@ -421,7 +463,11 @@ struct ControlCenterView: View {
                                 ? "已获辅助功能权限，点击可打开系统设置管理"
                                 : "点击前往系统设置授予辅助功能权限，以支持自动输入密码解锁"
                         ) {
-                            coordinator.requestAccessibilityPermission()
+                            if coordinator.accessibilityTrusted {
+                                coordinator.openAccessibilitySettings()
+                            } else {
+                                coordinator.requestAccessibilityPermission()
+                            }
                         }
 
                         statusChip(
@@ -436,44 +482,37 @@ struct ControlCenterView: View {
                         Spacer()
                     }
 
-                    if showPasswordEditor || !coordinator.hasStoredPassword {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(spacing: 6) {
-                                SecureField("输入 macOS 登录密码（仅存钥匙串）", text: $passwordDraft)
-                                    .textFieldStyle(.roundedBorder)
-                                    .font(.system(size: 12))
-
-                                Button("保存") {
-                                    if let err = coordinator.savePassword(passwordDraft) {
-                                        passwordFeedback = err
-                                        passwordFeedbackIsError = true
-                                    } else {
-                                        passwordDraft = ""
-                                        passwordFeedback = "已写入钥匙串并校验可读"
-                                        passwordFeedbackIsError = false
-                                        showPasswordEditor = false
-                                    }
+                    if showPasswordEditor || (!shouldShowChecklist && !coordinator.hasStoredPassword) {
+                        HStack(spacing: 6) {
+                            SecureField("输入 macOS 登录密码（仅存钥匙串）", text: $passwordDraft)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: 12))
+                                .onSubmit {
+                                    submitPassword()
                                 }
-                                .buttonStyle(LiquidCapsuleButtonStyle(role: .primary, compact: true))
-                                .disabled(passwordDraft.isEmpty)
 
-                                if coordinator.hasStoredPassword {
-                                    Button("清除") {
-                                        coordinator.deletePassword()
-                                        passwordDraft = ""
-                                        passwordFeedback = "已清除钥匙串密码"
-                                        passwordFeedbackIsError = false
-                                    }
-                                    .buttonStyle(LiquidCapsuleButtonStyle(role: .destructive, compact: true))
-                                }
+                            Button("保存") {
+                                submitPassword()
                             }
+                            .buttonStyle(LiquidCapsuleButtonStyle(role: .primary, compact: true))
+                            .disabled(passwordDraft.isEmpty)
 
-                            if let passwordFeedback {
-                                Text(passwordFeedback)
-                                    .font(.system(size: 11))
-                                    .foregroundColor(passwordFeedbackIsError ? .red : .secondary)
+                            if coordinator.hasStoredPassword {
+                                Button("清除") {
+                                    coordinator.deletePassword()
+                                    passwordDraft = ""
+                                    passwordFeedback = "已清除钥匙串密码"
+                                    passwordFeedbackIsError = false
+                                }
+                                .buttonStyle(LiquidCapsuleButtonStyle(role: .destructive, compact: true))
                             }
                         }
+                    }
+
+                    if let passwordFeedback {
+                        Text(passwordFeedback)
+                            .font(.system(size: 11))
+                            .foregroundColor(passwordFeedbackIsError ? .red : .secondary)
                     }
                 }
 
@@ -592,6 +631,19 @@ struct ControlCenterView: View {
                     }
                 }
             }
+        }
+    }
+
+    private func submitPassword() {
+        guard !passwordDraft.isEmpty else { return }
+        if let err = coordinator.savePassword(passwordDraft) {
+            passwordFeedback = err
+            passwordFeedbackIsError = true
+        } else {
+            passwordDraft = ""
+            passwordFeedback = "已写入钥匙串并校验可读"
+            passwordFeedbackIsError = false
+            showPasswordEditor = false
         }
     }
 

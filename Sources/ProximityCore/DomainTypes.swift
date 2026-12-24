@@ -107,6 +107,24 @@ public struct DistanceModel: Equatable, Codable, Sendable {
         return txPower - 10.0 * n * log10(meters.value)
     }
 
+    public static func calibrated(
+        fromSeatedSamples samples: [Double],
+        pathLossExponent: Double = 2.8,
+        anchorMeters: Double = 0.5
+    ) -> (model: DistanceModel, measuredSeatRSSI: Double)? {
+        guard !samples.isEmpty else { return nil }
+        let sorted = samples.sorted()
+        let conservativeIndex = min(sorted.count - 1, max(0, Int(floor(Double(sorted.count - 1) * 0.35))))
+        let measuredSeatRSSI = sorted[conservativeIndex]
+        let clampedPathLoss = clamp(pathLossExponent, to: pathLossRange)
+        let anchorOffset = 10.0 * clampedPathLoss * log10(max(0.1, anchorMeters))
+        let model = DistanceModel(
+            txPower: measuredSeatRSSI + anchorOffset,
+            pathLossExponent: clampedPathLoss
+        )
+        return (model, measuredSeatRSSI)
+    }
+
     private static func clamp(_ value: Double, to range: ClosedRange<Double>) -> Double {
         guard value.isFinite else { return range.lowerBound }
         return min(max(value, range.lowerBound), range.upperBound)

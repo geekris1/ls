@@ -20,15 +20,21 @@ final class SystemController {
         static let postClearField: useconds_t = 120_000
         static let betweenCharacters: useconds_t = 25_000
         static let beforeSubmit: useconds_t = 80_000
+        static let abortPollSlice: useconds_t = 25_000
     }
 
     private let unlockQueue = DispatchQueue(label: "com.proximitylock.unlock", qos: .userInitiated)
+    private let unlockStateLock = NSLock()
+    private var unlockGeneration: UInt64 = 0
     private var loginFrameworkHandle: UnsafeMutableRawPointer?
     private var lockScreenSymbol: LockScreenFunction?
     private var screenLockedObserver: NSObjectProtocol?
     private var screenUnlockedObserver: NSObjectProtocol?
+    private var workspaceWakeObserver: NSObjectProtocol?
+    private var screensWakeObserver: NSObjectProtocol?
 
     var onScreenLockStateChanged: ((Bool) -> Void)?
+    var onSystemDidWake: (() -> Void)?
 
     init() {
         let center = DistributedNotificationCenter.default()
@@ -42,9 +48,28 @@ final class SystemController {
         screenUnlockedObserver = center.addObserver(
             forName: NSNotification.Name("com.apple.screenIsUnlocked"),
             object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            self?.cancelPendingUnlock()
+            DispatchQueue.main.async {
+                self?.onScreenLockStateChanged?(false)
+            }
+        }
+
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        workspaceWakeObserver = workspaceCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.onScreenLockStateChanged?(false)
+            self?.onSystemDidWake?()
+        }
+        screensWakeObserver = workspaceCenter.addObserver(
+            forName: NSWorkspace.screensDidWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.onSystemDidWake?()
         }
     }
 
@@ -55,6 +80,13 @@ final class SystemController {
         }
         if let observer = screenUnlockedObserver {
             center.removeObserver(observer)
+        }
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        if let observer = workspaceWakeObserver {
+            workspaceCenter.removeObserver(observer)
+        }
+        if let observer = screensWakeObserver {
+            workspaceCenter.removeObserver(observer)
         }
         if let handle = loginFrameworkHandle {
             dlclose(handle)
@@ -143,16 +175,68 @@ final class SystemController {
         }
     }
 
-    func openBluetoothSettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth") {
-            NSWorkspace.shared.open(url)
+    func openBluetoothSettings(forPrivacy: Bool = false) {
+        let primaryURLString = forPrivacy
+            ? "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth"
+            : "x-apple.systempreferences:com.apple.BluetoothSettings"
+        if let url = URL(string: primaryURLString), NSWorkspace.shared.open(url) {
+            return
         }
+        if let fallbackURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth") {
+            NSWorkspace.shared.open(fallbackURL)
+        }
+    }
+
+    func cancelPendingUnlock() {
+        unlockStateLock.lock()
+        unlockGeneration &+= 1
+        unlockStateLock.unlock()
+    }
+
+    private func beginUnlockGeneration() -> UInt64 {
+        unlockStateLock.lock()
+        unlockGeneration &+= 1
+        let generation = unlockGeneration
+        unlockStateLock.unlock()
+        return generation
+    }
+
+    private func currentUnlockGeneration() -> UInt64 {
+        unlockStateLock.lock()
+        let generation = unlockGeneration
+        unlockStateLock.unlock()
+        return generation
+    }
+
+    private func shouldAbortUnlock(generation: UInt64) -> Bool {
+        if currentUnlockGeneration() != generation {
+            return true
+        }
+        return !isScreenLocked()
+    }
+
+    private func sleepInterruptibly(microseconds total: useconds_t, generation: UInt64) -> Bool {
+        var remaining = total
+        while remaining > 0 {
+            if shouldAbortUnlock(generation: generation) {
+                return false
+            }
+            let slice = min(remaining, UnlockTypingDelayMicros.abortPollSlice)
+            usleep(slice)
+            remaining -= slice
+        }
+        return !shouldAbortUnlock(generation: generation)
     }
 
     func wakeAndTypePassword(_ password: String) {
         guard !password.isEmpty else { return }
 
-        unlockQueue.async {
+        let generation = beginUnlockGeneration()
+
+        unlockQueue.async { [weak self] in
+            guard let self else { return }
+            guard !self.shouldAbortUnlock(generation: generation) else { return }
+
             var assertionID: IOPMAssertionID = 0
             let wakeStatus = IOPMAssertionDeclareUserActivity(
                 "ProximityLock wake" as CFString,
@@ -165,19 +249,43 @@ final class SystemController {
                 }
             }
 
-            usleep(UnlockTypingDelayMicros.postWake)
+            guard self.sleepInterruptibly(
+                microseconds: UnlockTypingDelayMicros.postWake,
+                generation: generation
+            ) else {
+                return
+            }
 
             let source = CGEventSource(stateID: .hidSystemState)
+
+            guard !self.shouldAbortUnlock(generation: generation) else { return }
             Self.postKey(source: source, virtualKey: HardwareKeyCode.letterA.rawValue, flags: .maskCommand)
-            usleep(UnlockTypingDelayMicros.betweenSelectAndDelete)
+
+            guard self.sleepInterruptibly(
+                microseconds: UnlockTypingDelayMicros.betweenSelectAndDelete,
+                generation: generation
+            ) else {
+                return
+            }
+
+            guard !self.shouldAbortUnlock(generation: generation) else { return }
             Self.postKey(source: source, virtualKey: HardwareKeyCode.deleteBackward.rawValue, flags: [])
-            usleep(UnlockTypingDelayMicros.postClearField)
+
+            guard self.sleepInterruptibly(
+                microseconds: UnlockTypingDelayMicros.postClearField,
+                generation: generation
+            ) else {
+                return
+            }
 
             for character in password {
+                guard !self.shouldAbortUnlock(generation: generation) else { return }
+
                 var utf16Units = Array(String(character).utf16)
                 guard !utf16Units.isEmpty else { continue }
 
                 if let keyDown = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true) {
+                    keyDown.flags = []
                     keyDown.keyboardSetUnicodeString(
                         stringLength: utf16Units.count,
                         unicodeString: &utf16Units
@@ -185,16 +293,29 @@ final class SystemController {
                     keyDown.post(tap: .cghidEventTap)
                 }
                 if let keyUp = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false) {
+                    keyUp.flags = []
                     keyUp.keyboardSetUnicodeString(
                         stringLength: utf16Units.count,
                         unicodeString: &utf16Units
                     )
                     keyUp.post(tap: .cghidEventTap)
                 }
-                usleep(UnlockTypingDelayMicros.betweenCharacters)
+                guard self.sleepInterruptibly(
+                    microseconds: UnlockTypingDelayMicros.betweenCharacters,
+                    generation: generation
+                ) else {
+                    return
+                }
             }
 
-            usleep(UnlockTypingDelayMicros.beforeSubmit)
+            guard self.sleepInterruptibly(
+                microseconds: UnlockTypingDelayMicros.beforeSubmit,
+                generation: generation
+            ) else {
+                return
+            }
+
+            guard !self.shouldAbortUnlock(generation: generation) else { return }
             Self.postKey(source: source, virtualKey: HardwareKeyCode.returnKey.rawValue, flags: [])
         }
     }

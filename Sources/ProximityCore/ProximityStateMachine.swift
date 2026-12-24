@@ -11,6 +11,8 @@ public struct ProximityTickInput: Equatable, Sendable {
     public var isPaused: Bool
     public var hasTargetDevice: Bool
     public var canAttemptUnlock: Bool
+    public var isBluetoothPoweredOn: Bool
+    public var isCalibrating: Bool
 
     public init(
         now: TimeInterval,
@@ -22,7 +24,9 @@ public struct ProximityTickInput: Equatable, Sendable {
         hasDisplaySleepPreventor: Bool,
         isPaused: Bool,
         hasTargetDevice: Bool,
-        canAttemptUnlock: Bool
+        canAttemptUnlock: Bool,
+        isBluetoothPoweredOn: Bool = true,
+        isCalibrating: Bool = false
     ) {
         self.now = now
         self.filteredRSSI = filteredRSSI
@@ -34,11 +38,14 @@ public struct ProximityTickInput: Equatable, Sendable {
         self.isPaused = isPaused
         self.hasTargetDevice = hasTargetDevice
         self.canAttemptUnlock = canAttemptUnlock
+        self.isBluetoothPoweredOn = isBluetoothPoweredOn
+        self.isCalibrating = isCalibrating
     }
 }
 
 public struct ProximityStateMachine: Equatable, Sendable {
     public static let lockAttemptTimeoutSeconds: TimeInterval = 3.0
+    public static let lockFailureBackoffSeconds: TimeInterval = 15.0
     public static let unlockAttemptTimeoutSeconds: TimeInterval = 3.5
     public static let firstFailureCooldownSeconds: TimeInterval = 15.0
     public static let repeatedFailureCooldownSeconds: TimeInterval = 60.0
@@ -55,6 +62,8 @@ public struct ProximityStateMachine: Equatable, Sendable {
     public private(set) var consecutiveUnlockFailures: Int = 0
     public private(set) var awaySince: TimeInterval?
     public private(set) var nearSince: TimeInterval?
+    public private(set) var hasObservedSignalSinceArmed: Bool = false
+    public private(set) var lockBackoffUntil: TimeInterval?
 
     public init(config: ProximityConfig, initialPhase: ProximityPhase = .unpaired) {
         self.config = config.sanitized()
@@ -64,6 +73,8 @@ public struct ProximityStateMachine: Equatable, Sendable {
     public mutating func resetTimers() {
         awaySince = nil
         nearSince = nil
+        lockBackoffUntil = nil
+        hasObservedSignalSinceArmed = false
     }
 
     public mutating func step(input: ProximityTickInput) -> ProximityAction {
@@ -77,6 +88,12 @@ public struct ProximityStateMachine: Equatable, Sendable {
             return .none
         }
 
+        if !input.isBluetoothPoweredOn {
+            awaySince = nil
+            nearSince = nil
+            return .none
+        }
+
         switch phase {
         case .paused, .unpaired:
             if input.isScreenLocked {
@@ -86,7 +103,7 @@ public struct ProximityStateMachine: Equatable, Sendable {
                     transition(to: .lockedStay)
                 }
             } else {
-                transition(to: .armedNear)
+                transition(to: .armedNear, resetArmedObservation: true)
             }
             return .none
 
@@ -96,8 +113,26 @@ public struct ProximityStateMachine: Equatable, Sendable {
                 return .none
             }
 
-            guard updateAwayConfirmed(input: input) else {
+            if input.isCalibrating {
+                awaySince = nil
                 return .none
+            }
+
+            if !hasObservedSignalSinceArmed,
+               input.filteredRSSI != nil,
+               (input.lastSampleAge ?? .infinity) < config.signalLostTimeoutSeconds {
+                hasObservedSignalSinceArmed = true
+            }
+
+            guard updateAwayConfirmed(input: input, requireObservedSignal: true) else {
+                return .none
+            }
+
+            if let backoffUntil = lockBackoffUntil {
+                if input.now < backoffUntil {
+                    return .none
+                }
+                lockBackoffUntil = nil
             }
 
             if input.userIdleSeconds < config.userIdleGuardSeconds {
@@ -117,18 +152,19 @@ public struct ProximityStateMachine: Equatable, Sendable {
                 return .none
             }
             if input.now - attemptStartedAt >= Self.lockAttemptTimeoutSeconds {
-                transition(to: .armedNear)
+                transition(to: .armedNear, resetArmedObservation: false)
+                lockBackoffUntil = input.now + Self.lockFailureBackoffSeconds
             }
             return .none
 
         case .lockedStay:
             if !input.isScreenLocked {
                 consecutiveUnlockFailures = 0
-                transition(to: .armedNear)
+                transition(to: .armedNear, resetArmedObservation: true)
                 return .none
             }
 
-            if updateAwayConfirmed(input: input) {
+            if updateAwayConfirmed(input: input, requireObservedSignal: false) {
                 transition(to: .lockedAway)
             }
             return .none
@@ -136,7 +172,7 @@ public struct ProximityStateMachine: Equatable, Sendable {
         case .lockedAway:
             if !input.isScreenLocked {
                 consecutiveUnlockFailures = 0
-                transition(to: .armedNear)
+                transition(to: .armedNear, resetArmedObservation: true)
                 return .none
             }
 
@@ -164,7 +200,7 @@ public struct ProximityStateMachine: Equatable, Sendable {
         case .unlocking(let attemptStartedAt):
             if !input.isScreenLocked {
                 consecutiveUnlockFailures = 0
-                transition(to: .armedNear)
+                transition(to: .armedNear, resetArmedObservation: true)
                 return .none
             }
 
@@ -180,11 +216,11 @@ public struct ProximityStateMachine: Equatable, Sendable {
         case .unlockCooldown(let until):
             if !input.isScreenLocked {
                 consecutiveUnlockFailures = 0
-                transition(to: .armedNear)
+                transition(to: .armedNear, resetArmedObservation: true)
                 return .none
             }
 
-            let awayConfirmed = updateAwayConfirmed(input: input)
+            let awayConfirmed = updateAwayConfirmed(input: input, requireObservedSignal: false)
             if input.now >= until && awayConfirmed {
                 transition(to: .lockedAway)
             }
@@ -192,10 +228,14 @@ public struct ProximityStateMachine: Equatable, Sendable {
         }
     }
 
-    private mutating func transition(to nextPhase: ProximityPhase) {
+    private mutating func transition(to nextPhase: ProximityPhase, resetArmedObservation: Bool = false) {
         phase = nextPhase
         awaySince = nil
         nearSince = nil
+        lockBackoffUntil = nil
+        if resetArmedObservation {
+            hasObservedSignalSinceArmed = false
+        }
     }
 
     private func isCurrentlyAway(input: ProximityTickInput) -> Bool {
@@ -208,7 +248,12 @@ public struct ProximityStateMachine: Equatable, Sendable {
         return false
     }
 
-    private mutating func updateAwayConfirmed(input: ProximityTickInput) -> Bool {
+    private mutating func updateAwayConfirmed(input: ProximityTickInput, requireObservedSignal: Bool) -> Bool {
+        if requireObservedSignal && !hasObservedSignalSinceArmed {
+            awaySince = nil
+            return false
+        }
+
         if let age = input.lastSampleAge, age >= config.signalLostTimeoutSeconds {
             return true
         }

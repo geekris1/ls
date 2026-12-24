@@ -68,8 +68,8 @@ struct SetupChecklistSection: View {
                     isDone: bluetoothReady
                 ) {
                     if !bluetoothReady {
-                        if coordinator.bluetoothState == .unauthorized {
-                            Button("前往设置") {
+                        if coordinator.bluetoothState == .unauthorized || coordinator.bluetoothState == .poweredOff {
+                            Button("打开蓝牙设置") {
                                 coordinator.openBluetoothSettings()
                             }
                             .buttonStyle(LiquidCapsuleButtonStyle(role: .primary, compact: true))
@@ -153,32 +153,41 @@ struct SetupChecklistSection: View {
                                     SecureField("输入 macOS 登录密码（仅存本机钥匙串）", text: $passwordDraft)
                                         .textFieldStyle(.roundedBorder)
                                         .font(.system(size: 12))
+                                        .onSubmit {
+                                            submitPassword()
+                                        }
 
                                     Button("保存") {
-                                        if let err = coordinator.savePassword(passwordDraft) {
-                                            passwordNotice = err
-                                            passwordNoticeIsError = true
-                                        } else {
-                                            passwordDraft = ""
-                                            passwordNotice = "已加密写入系统钥匙串"
-                                            passwordNoticeIsError = false
-                                        }
+                                        submitPassword()
                                     }
                                     .buttonStyle(LiquidCapsuleButtonStyle(role: .primary, compact: true))
                                     .disabled(passwordDraft.isEmpty)
                                 }
                             }
-
-                            if let passwordNotice {
-                                Text(passwordNotice)
-                                    .font(.system(size: 11))
-                                    .foregroundColor(passwordNoticeIsError ? .red : .green)
-                            }
                         }
                         .padding(.leading, 26)
                     }
+
+                    if let passwordNotice {
+                        Text(passwordNotice)
+                            .font(.system(size: 11))
+                            .foregroundColor(passwordNoticeIsError ? .red : .green)
+                            .padding(.leading, 26)
+                    }
                 }
             }
+        }
+    }
+
+    private func submitPassword() {
+        guard !passwordDraft.isEmpty else { return }
+        if let err = coordinator.savePassword(passwordDraft) {
+            passwordNotice = err
+            passwordNoticeIsError = true
+        } else {
+            passwordDraft = ""
+            passwordNotice = "已加密写入系统钥匙串"
+            passwordNoticeIsError = false
         }
     }
 

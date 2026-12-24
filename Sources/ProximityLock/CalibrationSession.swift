@@ -14,7 +14,7 @@ struct CalibrationSession {
     private(set) var startedAt: TimeInterval?
     private(set) var samples: [Double] = []
 
-    init(durationSeconds: TimeInterval = 5.0, minimumSamples: Int = 3) {
+    init(durationSeconds: TimeInterval = 6.0, minimumSamples: Int = 2) {
         self.durationSeconds = durationSeconds
         self.minimumSamples = minimumSamples
     }
@@ -57,19 +57,18 @@ struct CalibrationSession {
         startedAt = nil
         samples.removeAll()
 
-        guard collected.count >= minimumSamples else {
+        guard collected.count >= minimumSamples,
+              let calibrated = DistanceModel.calibrated(
+                  fromSeatedSamples: collected,
+                  pathLossExponent: pathLossExponent,
+                  anchorMeters: Self.seatedAnchorMeters
+              ) else {
             return .failedInsufficientSamples(sampleCount: collected.count)
         }
 
-        let sorted = collected.sorted()
-        let conservativeIndex = min(sorted.count - 1, max(0, Int(floor(Double(sorted.count - 1) * 0.35))))
-        let measuredSeatRSSI = sorted[conservativeIndex]
-
-        let anchorOffset = 10.0 * pathLossExponent * log10(Self.seatedAnchorMeters)
-        let model = DistanceModel(txPower: measuredSeatRSSI + anchorOffset, pathLossExponent: pathLossExponent)
         return .succeeded(
-            calibratedTxPower: model.txPower,
-            measuredSeatRSSI: measuredSeatRSSI,
+            calibratedTxPower: calibrated.model.txPower,
+            measuredSeatRSSI: calibrated.measuredSeatRSSI,
             sampleCount: collected.count
         )
     }
