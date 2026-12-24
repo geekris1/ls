@@ -69,6 +69,19 @@ public struct SignalFilter: Equatable, Sendable {
         return smoothedRSSI ?? windowMedian
     }
 
+    public func recentNearRSSI(at timestamp: TimeInterval, maxBuckets: Int = 2, lookbackSeconds: TimeInterval = 8.0) -> Double? {
+        let cutoff = timestamp - lookbackSeconds
+        let recent = buckets.values
+            .filter { $0.latestTimestamp >= cutoff && $0.earliestTimestamp <= timestamp }
+            .sorted { $0.latestTimestamp > $1.latestTimestamp }
+            .prefix(max(1, maxBuckets))
+            .map { $0.representativeRSSI }
+        guard !recent.isEmpty else {
+            return nil
+        }
+        return Self.median(of: Array(recent))
+    }
+
     public func distinctBucketCount(since startTime: TimeInterval, at timestamp: TimeInterval) -> Int {
         distinctBucketCount(since: startTime, at: timestamp, minimumRSSI: nil)
     }

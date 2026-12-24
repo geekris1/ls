@@ -3,6 +3,7 @@ import Foundation
 public struct ProximityTickInput: Equatable, Sendable {
     public var now: TimeInterval
     public var filteredRSSI: Double?
+    public var unlockCheckRSSI: Double?
     public var lastSampleAge: TimeInterval?
     public var recentNearBucketCount: Int
     public var isScreenLocked: Bool
@@ -17,6 +18,7 @@ public struct ProximityTickInput: Equatable, Sendable {
     public init(
         now: TimeInterval,
         filteredRSSI: Double?,
+        unlockCheckRSSI: Double? = nil,
         lastSampleAge: TimeInterval?,
         recentNearBucketCount: Int,
         isScreenLocked: Bool,
@@ -30,6 +32,7 @@ public struct ProximityTickInput: Equatable, Sendable {
     ) {
         self.now = now
         self.filteredRSSI = filteredRSSI
+        self.unlockCheckRSSI = unlockCheckRSSI
         self.lastSampleAge = lastSampleAge
         self.recentNearBucketCount = recentNearBucketCount
         self.isScreenLocked = isScreenLocked
@@ -176,8 +179,9 @@ public struct ProximityStateMachine: Equatable, Sendable {
                 return .none
             }
 
+            let nearSignal = input.unlockCheckRSSI ?? input.filteredRSSI
             guard input.canAttemptUnlock,
-                  let rssi = input.filteredRSSI,
+                  let rssi = nearSignal,
                   let age = input.lastSampleAge,
                   age <= Self.maxUnlockSampleAgeSeconds,
                   rssi >= config.unlockRSSIThreshold else {

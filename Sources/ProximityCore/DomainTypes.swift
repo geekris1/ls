@@ -137,7 +137,7 @@ public struct ProximityConfig: Codable, Equatable, Sendable {
     public static let minimumHysteresisMeters: Double = 0.5
     public static let awayConfirmRange: ClosedRange<TimeInterval> = 2.0 ... 30.0
     public static let signalLostTimeoutRange: ClosedRange<TimeInterval> = 8.0 ... 60.0
-    public static let nearConfirmRange: ClosedRange<TimeInterval> = 1.0 ... 10.0
+    public static let nearConfirmRange: ClosedRange<TimeInterval> = 0.5 ... 10.0
     public static let userIdleGuardRange: ClosedRange<TimeInterval> = 0.0 ... 30.0
 
     public var targetDeviceUUID: String?
@@ -159,7 +159,7 @@ public struct ProximityConfig: Codable, Equatable, Sendable {
         unlockDistanceMeters: Double = 1.0,
         awayConfirmSeconds: TimeInterval = 6.0,
         signalLostTimeoutSeconds: TimeInterval = 15.0,
-        nearConfirmSeconds: TimeInterval = 2.0,
+        nearConfirmSeconds: TimeInterval = 1.0,
         userIdleGuardSeconds: TimeInterval = 3.0,
         autoUnlockEnabled: Bool = true,
         preventLockWhenDisplayAsserted: Bool = false,
@@ -188,7 +188,7 @@ public struct ProximityConfig: Codable, Equatable, Sendable {
             unlockDistanceMeters: try container.decodeIfPresent(Double.self, forKey: .unlockDistanceMeters) ?? 1.0,
             awayConfirmSeconds: try container.decodeIfPresent(TimeInterval.self, forKey: .awayConfirmSeconds) ?? 6.0,
             signalLostTimeoutSeconds: try container.decodeIfPresent(TimeInterval.self, forKey: .signalLostTimeoutSeconds) ?? 15.0,
-            nearConfirmSeconds: try container.decodeIfPresent(TimeInterval.self, forKey: .nearConfirmSeconds) ?? 2.0,
+            nearConfirmSeconds: try container.decodeIfPresent(TimeInterval.self, forKey: .nearConfirmSeconds) ?? 1.0,
             userIdleGuardSeconds: try container.decodeIfPresent(TimeInterval.self, forKey: .userIdleGuardSeconds) ?? 3.0,
             autoUnlockEnabled: try container.decodeIfPresent(Bool.self, forKey: .autoUnlockEnabled) ?? true,
             preventLockWhenDisplayAsserted: try container.decodeIfPresent(Bool.self, forKey: .preventLockWhenDisplayAsserted) ?? false,

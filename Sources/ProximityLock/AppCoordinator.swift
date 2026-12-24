@@ -424,6 +424,10 @@ final class AppCoordinator: ObservableObject {
                 cfg.targetDeviceName = resolvedName
             }
         }
+
+        if stateMachine.phase == .lockedAway && Double(rssi.rawValue) >= config.unlockRSSIThreshold {
+            tick()
+        }
     }
 
     private func tick() {
@@ -507,6 +511,7 @@ final class AppCoordinator: ObservableObject {
             at: now,
             minimumRSSI: config.unlockRSSIThreshold
         )
+        let fastUnlockRSSI = signalFilter.recentNearRSSI(at: now, maxBuckets: 1, lookbackSeconds: nearBucketWindow)
         let idleSeconds = systemController.userIdleSeconds()
         let preventorName: String? = config.preventLockWhenDisplayAsserted
             ? systemController.activeDisplaySleepPreventorDescription()
@@ -518,6 +523,7 @@ final class AppCoordinator: ObservableObject {
         let input = ProximityTickInput(
             now: now,
             filteredRSSI: currentFiltered,
+            unlockCheckRSSI: fastUnlockRSSI,
             lastSampleAge: currentAge,
             recentNearBucketCount: recentNearBuckets,
             isScreenLocked: locked,
@@ -554,15 +560,18 @@ final class AppCoordinator: ObservableObject {
             rescheduleTickTimerIfNeeded()
         }
 
-        if stateMachine.phase == .lockedAway && (now - lastLockedDiagUptime) >= 4.0 {
-            lastLockedDiagUptime = now
-            let rssiText = currentFiltered.map { String(format: "%.1f dBm", $0) } ?? "无信号"
-            let ageText = currentAge.map { String(format: "%.1fs", $0) } ?? "--"
-            let thresholdText = String(format: "%.1f dBm", config.unlockRSSIThreshold)
-            let dwellText = stateMachine.nearSince.map { String(format: "%.1fs", now - $0) } ?? "0.0s"
-            appendEvent(
-                "锁屏监测：rssi=\(rssiText)（解锁线 \(thresholdText)）, age=\(ageText), buckets=\(recentNearBuckets), dwell=\(dwellText), canUnlock=\(canAttemptUnlock) (ax=\(accessibilityTrusted), pwd=\(hasStoredPassword))"
-            )
+        if stateMachine.phase == .lockedAway {
+            let diagInterval: TimeInterval = (fastUnlockRSSI != nil) ? 4.0 : 60.0
+            if (now - lastLockedDiagUptime) >= diagInterval {
+                lastLockedDiagUptime = now
+                let rssiText = fastUnlockRSSI.map { String(format: "%.1f dBm", $0) } ?? "无信号"
+                let ageText = currentAge.map { String(format: "%.1fs", $0) } ?? "--"
+                let thresholdText = String(format: "%.1f dBm", config.unlockRSSIThreshold)
+                let dwellText = stateMachine.nearSince.map { String(format: "%.1fs", now - $0) } ?? "0.0s"
+                appendEvent(
+                    "锁屏监测：nearRSSI=\(rssiText)（解锁线 \(thresholdText)）, age=\(ageText), buckets=\(recentNearBuckets), dwell=\(dwellText), canUnlock=\(canAttemptUnlock) (ax=\(accessibilityTrusted), pwd=\(hasStoredPassword))"
+                )
+            }
         }
 
         execute(action: action)

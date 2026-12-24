@@ -466,7 +466,7 @@ final class ProximityCoreTests: XCTestCase {
         XCTAssertLessThanOrEqual(outOfRange.unlockDistanceMeters, outOfRange.lockDistanceMeters - 0.5)
         XCTAssertEqual(outOfRange.awayConfirmSeconds, 2.0, accuracy: 0.0001)
         XCTAssertEqual(outOfRange.signalLostTimeoutSeconds, 60.0, accuracy: 0.0001)
-        XCTAssertEqual(outOfRange.nearConfirmSeconds, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(outOfRange.nearConfirmSeconds, 0.5, accuracy: 0.0001)
         XCTAssertEqual(outOfRange.userIdleGuardSeconds, 0.0, accuracy: 0.0001)
 
         let rawJSON = """
@@ -684,5 +684,67 @@ final class ProximityCoreTests: XCTestCase {
         filter.record(rssi: try XCTUnwrap(RSSI(rawValue: -88)), at: 12.0)
         let afterWalk = try XCTUnwrap(filter.filteredRSSI(at: 12.0))
         XCTAssertLessThanOrEqual(afterWalk, -80.0, "Real walk-away should quickly track below -80 dBm, got \(afterWalk)")
+    }
+
+    func testFastUnlockDoesNotLagBehindStaleFarPackets() throws {
+        var config = makeDefaultConfig()
+        config.distanceModel.txPower = -63.4
+        config.unlockDistanceMeters = 1.0
+        config.nearConfirmSeconds = 1.0
+
+        var filter = SignalFilter()
+        var machine = ProximityStateMachine(config: config, initialPhase: .lockedAway)
+
+        for (t, rssi) in [(0.0, -81), (3.0, -76), (6.0, -74)] {
+            filter.record(rssi: try XCTUnwrap(RSSI(rawValue: rssi)), at: t)
+            let action = machine.step(input: ProximityTickInput(
+                now: t,
+                filteredRSSI: filter.filteredRSSI(at: t),
+                unlockCheckRSSI: filter.recentNearRSSI(at: t, maxBuckets: 1, lookbackSeconds: 8.0),
+                lastSampleAge: filter.lastSampleAge(at: t),
+                recentNearBucketCount: filter.distinctBucketCount(since: t - 8.0, at: t, minimumRSSI: config.unlockRSSIThreshold),
+                isScreenLocked: true,
+                userIdleSeconds: 10.0,
+                hasDisplaySleepPreventor: false,
+                isPaused: false,
+                hasTargetDevice: true,
+                canAttemptUnlock: true
+            ))
+            XCTAssertEqual(action, .none)
+        }
+
+        // First near packet at desk (t = 8.0) starts dwell immediately via recentNearRSSI despite stale -76/-74 packets
+        filter.record(rssi: try XCTUnwrap(RSSI(rawValue: -58)), at: 8.0)
+        let firstNear = machine.step(input: ProximityTickInput(
+            now: 8.0,
+            filteredRSSI: filter.filteredRSSI(at: 8.0),
+            unlockCheckRSSI: filter.recentNearRSSI(at: 8.0, maxBuckets: 1, lookbackSeconds: 8.0),
+            lastSampleAge: filter.lastSampleAge(at: 8.0),
+            recentNearBucketCount: filter.distinctBucketCount(since: 0.0, at: 8.0, minimumRSSI: config.unlockRSSIThreshold),
+            isScreenLocked: true,
+            userIdleSeconds: 10.0,
+            hasDisplaySleepPreventor: false,
+            isPaused: false,
+            hasTargetDevice: true,
+            canAttemptUnlock: true
+        ))
+        XCTAssertEqual(firstNear, .none)
+
+        // Second distinct near packet at t = 9.5 (only 1.5s after sitting down) must trigger unlock immediately!
+        filter.record(rssi: try XCTUnwrap(RSSI(rawValue: -59)), at: 9.5)
+        let secondNear = machine.step(input: ProximityTickInput(
+            now: 9.5,
+            filteredRSSI: filter.filteredRSSI(at: 9.5),
+            unlockCheckRSSI: filter.recentNearRSSI(at: 9.5, maxBuckets: 1, lookbackSeconds: 8.0),
+            lastSampleAge: filter.lastSampleAge(at: 9.5),
+            recentNearBucketCount: filter.distinctBucketCount(since: 1.5, at: 9.5, minimumRSSI: config.unlockRSSIThreshold),
+            isScreenLocked: true,
+            userIdleSeconds: 10.0,
+            hasDisplaySleepPreventor: false,
+            isPaused: false,
+            hasTargetDevice: true,
+            canAttemptUnlock: true
+        ))
+        XCTAssertEqual(secondNear, .unlockScreen)
     }
 }
