@@ -95,8 +95,8 @@ unpaired / paused
 .
 ├── Package.swift
 ├── Resources/
-│   ├── AppIcon.icns                         # macOS 原生应用图标集
-│   └── AppIcon.png                          # 1024x1024 液态玻璃 Logo 原图
+│   ├── AppIcon.icns                         # macOS 原生应用图标集（卡通守护小柴犬）
+│   └── AppIcon.png                          # 1024x1024 卡通小柴犬 Logo 原图
 ├── Scripts/
 │   ├── build_app.sh                         # 构建 release 二进制并打包签名 ProximityLock.app
 │   └── run_tests.sh                         # 运行行为单测（兼容 Xcode 与 CommandLineTools-only）
