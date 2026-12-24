@@ -58,7 +58,7 @@ open build/ProximityLock.app
 2. **绑定你的 iPhone**：在清单内直接展开附近扫描到的 Apple 设备，一键点选绑定。
 3. **开通自动解锁（可选）**：一键前往开启 **辅助功能权限** 并保存本机钥匙串登录密码；若只需离开自动锁屏，点击 **仅锁屏** 即可跳过。
 
-完成绑定后，直接在单页主面板即可实时查看估算距离轨道、拖动液态滑块调节坐下解锁与离开锁屏距离、执行 5 秒坐姿 1 米校准；高级定时参数与日志默认折叠收纳。
+完成绑定后，直接在单页主面板即可实时查看估算距离轨道、拖动液态滑块调节坐下解锁与离开锁屏距离、执行 5 秒坐姿 1 米校准；高级定时参数默认折叠收纳，点击 **打开日志文件** 可直接打开 `~/Library/Logs/ProximityLock/proximitylock.log`。
 
 ## 距离估算与状态机说明
 
@@ -111,6 +111,7 @@ unpaired / paused
 │       ├── SystemController.swift           # 锁屏、唤醒、CGEvent 输入、空闲与电源断言检测
 │       ├── KeychainStore.swift              # macOS 钥匙串存取
 │       ├── ConfigStore.swift                # UserDefaults 配置持久化
+│       ├── ActivityLogger.swift             # 独立本地日志写入（~/Library/Logs/ProximityLock/proximitylock.log）
 │       ├── CalibrationSession.swift         # 5 秒坐姿 1 米校准采样器
 │       ├── AppCoordinator.swift             # 状态协调与 0.5s 心跳驱动
 │       ├── StatusBarController.swift        # 菜单栏左键弹出控制面板、右键快捷菜单

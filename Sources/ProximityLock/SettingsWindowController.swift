@@ -98,17 +98,10 @@ struct ControlCenterView: View {
     @State private var showDevicePicker: Bool = false
     @State private var showPasswordEditor: Bool = false
     @State private var showAdvanced: Bool = false
-    @State private var showLogs: Bool = false
 
     @State private var passwordDraft: String = ""
     @State private var passwordFeedback: String?
     @State private var passwordFeedbackIsError: Bool = false
-
-    private static let timeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm:ss"
-        return formatter
-    }()
 
     var body: some View {
         LiquidPopoverSurface {
@@ -117,6 +110,7 @@ struct ControlCenterView: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 14)
                     .padding(.bottom, 10)
+                    .zIndex(20)
 
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 10) {
@@ -377,6 +371,7 @@ struct ControlCenterView: View {
                             }
                             .buttonStyle(LiquidCapsuleButtonStyle(role: .primary, compact: true))
                             .disabled(!coordinator.config.hasTargetDevice)
+                            .help("保持平时坐电脑前的姿势静置 5 秒，校准 1 米基准信号")
                         }
                     }
 
@@ -423,14 +418,18 @@ struct ControlCenterView: View {
                     HStack(spacing: 8) {
                         statusChip(
                             title: coordinator.accessibilityTrusted ? "辅助功能已授权" : "需辅助功能",
-                            ok: coordinator.accessibilityTrusted
+                            ok: coordinator.accessibilityTrusted,
+                            helpText: coordinator.accessibilityTrusted
+                                ? "已获辅助功能权限，点击可打开系统设置管理"
+                                : "点击前往系统设置授予辅助功能权限，以支持自动输入密码解锁"
                         ) {
                             coordinator.requestAccessibilityPermission()
                         }
 
                         statusChip(
                             title: coordinator.hasStoredPassword ? "已存钥匙串密码" : "未存密码",
-                            ok: coordinator.hasStoredPassword
+                            ok: coordinator.hasStoredPassword,
+                            helpText: "点击展开或修改保存在本机系统钥匙串中的登录密码"
                         ) {
                             withAnimation(.easeOut(duration: 0.18)) {
                                 showPasswordEditor.toggle()
@@ -514,7 +513,7 @@ struct ControlCenterView: View {
                     }
                 } label: {
                     HStack {
-                        Text("高级参数与状态日志")
+                        Text("高级参数")
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundColor(.primary)
                         Spacer()
@@ -525,6 +524,7 @@ struct ControlCenterView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help("展开或收起离开确认时长、丢包超时等高级参数与日志文件入口")
 
                 if showAdvanced {
                     Divider().opacity(0.3)
@@ -582,33 +582,15 @@ struct ControlCenterView: View {
                             }
                         }
                         .buttonStyle(LiquidCapsuleButtonStyle(role: .subtle, compact: true))
+                        .help("重新在顶部显示 3 步蓝牙与解锁权限配置清单")
 
                         Spacer()
 
-                        Button(showLogs ? "隐藏日志" : "查看日志 (\(coordinator.recentEvents.count))") {
-                            withAnimation(.easeOut(duration: 0.18)) {
-                                showLogs.toggle()
-                            }
+                        Button("打开日志文件") {
+                            coordinator.openLogFile()
                         }
                         .buttonStyle(LiquidCapsuleButtonStyle(role: .subtle, compact: true))
-                    }
-
-                    if showLogs {
-                        VStack(alignment: .leading, spacing: 4) {
-                            ForEach(coordinator.recentEvents.prefix(8)) { event in
-                                HStack(alignment: .top, spacing: 6) {
-                                    Text(Self.timeFormatter.string(from: event.timestamp))
-                                        .font(.system(size: 10.5))
-                                        .monospacedDigit()
-                                        .foregroundColor(.secondary)
-                                    Text(event.message)
-                                        .font(.system(size: 11))
-                                        .foregroundColor(.secondary)
-                                    Spacer()
-                                }
-                            }
-                        }
-                        .padding(.top, 2)
+                        .help("用默认应用打开日志文件：\(coordinator.logFilePath)")
                     }
                 }
             }
@@ -664,7 +646,7 @@ struct ControlCenterView: View {
         }
     }
 
-    private func statusChip(title: String, ok: Bool, action: @escaping () -> Void) -> some View {
+    private func statusChip(title: String, ok: Bool, helpText: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
@@ -682,5 +664,6 @@ struct ControlCenterView: View {
             )
         }
         .buttonStyle(.plain)
+        .help(helpText)
     }
 }

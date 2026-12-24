@@ -2,12 +2,6 @@ import CoreBluetooth
 import Foundation
 import ProximityCore
 
-struct ActivityEvent: Identifiable, Equatable {
-    let id = UUID()
-    let timestamp: Date
-    let message: String
-}
-
 @MainActor
 final class AppCoordinator: ObservableObject {
     @Published var config: ProximityConfig
@@ -32,13 +26,13 @@ final class AppCoordinator: ObservableObject {
     @Published private(set) var calibrationProgress: Double = 0.0
     @Published private(set) var calibrationSampleCount: Int = 0
     @Published private(set) var calibrationFeedback: String?
-    @Published private(set) var recentEvents: [ActivityEvent] = []
     @Published var showOnboarding: Bool = false
 
     private let configStore: ConfigStore
     private let keychainStore: KeychainStore
     private let systemController: SystemController
     private let bleScanner: BLEScanner
+    private let activityLogger: ActivityLogger
 
     private var signalFilter = SignalFilter()
     private var stateMachine: ProximityStateMachine
@@ -47,18 +41,18 @@ final class AppCoordinator: ObservableObject {
     private var lastAccessibilityCheckUptime: TimeInterval = 0
     private var isStarted = false
 
-    private let maxEventCount = 20
-
     init(
         configStore: ConfigStore = ConfigStore(),
         keychainStore: KeychainStore = KeychainStore(),
         systemController: SystemController = SystemController(),
-        bleScanner: BLEScanner = BLEScanner()
+        bleScanner: BLEScanner = BLEScanner(),
+        activityLogger: ActivityLogger = ActivityLogger()
     ) {
         self.configStore = configStore
         self.keychainStore = keychainStore
         self.systemController = systemController
         self.bleScanner = bleScanner
+        self.activityLogger = activityLogger
 
         let loadedConfig = configStore.load()
         self.config = loadedConfig
@@ -212,6 +206,14 @@ final class AppCoordinator: ObservableObject {
 
     func openBluetoothSettings() {
         systemController.openBluetoothSettings()
+    }
+
+    func openLogFile() {
+        activityLogger.openLogFile()
+    }
+
+    var logFilePath: String {
+        activityLogger.logFilePath
     }
 
     func completeOnboarding() {
@@ -424,10 +426,7 @@ final class AppCoordinator: ObservableObject {
     }
 
     private func appendEvent(_ message: String) {
-        recentEvents.insert(ActivityEvent(timestamp: Date(), message: message), at: 0)
-        if recentEvents.count > maxEventCount {
-            recentEvents.removeLast(recentEvents.count - maxEventCount)
-        }
+        activityLogger.log(message)
     }
 
     private func monotonicNow() -> TimeInterval {

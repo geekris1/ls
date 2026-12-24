@@ -14,6 +14,7 @@ final class StatusBarController: NSObject {
     private let pauseResumeItem = NSMenuItem(title: "暂停监测", action: #selector(handleTogglePause), keyEquivalent: "p")
     private let calibrateItem = NSMenuItem(title: "立即校准坐姿 (1m)", action: #selector(handleCalibrate), keyEquivalent: "k")
     private let onboardingItem = NSMenuItem(title: "权限与设备向导…", action: #selector(handleOpenOnboarding), keyEquivalent: "")
+    private let openLogItem = NSMenuItem(title: "打开日志文件", action: #selector(handleOpenLogFile), keyEquivalent: "l")
     private let quitItem = NSMenuItem(title: "退出 ProximityLock", action: #selector(handleQuit), keyEquivalent: "q")
 
     private var cancellables: Set<AnyCancellable> = []
@@ -50,11 +51,13 @@ final class StatusBarController: NSObject {
         pauseResumeItem.target = self
         calibrateItem.target = self
         onboardingItem.target = self
+        openLogItem.target = self
         quitItem.target = self
 
         contextMenu.addItem(pauseResumeItem)
         contextMenu.addItem(calibrateItem)
         contextMenu.addItem(onboardingItem)
+        contextMenu.addItem(openLogItem)
         contextMenu.addItem(.separator())
         contextMenu.addItem(quitItem)
     }
@@ -161,6 +164,10 @@ final class StatusBarController: NSObject {
     @objc private func handleOpenOnboarding() {
         coordinator.reopenOnboarding()
         openOnboardingAction(statusItem.button)
+    }
+
+    @objc private func handleOpenLogFile() {
+        coordinator.openLogFile()
     }
 
     @objc private func handleQuit() {

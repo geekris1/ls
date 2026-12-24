@@ -251,7 +251,41 @@ struct LiquidCircleIconButton: View {
         }
         .buttonStyle(.plain)
         .help(helpText)
-        .onHover { isHovered = $0 }
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.14)) {
+                isHovered = hovering
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if isHovered {
+                Text(helpText)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(.primary)
+                    .fixedSize()
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(.regularMaterial)
+                            .overlay(
+                                Capsule(style: .continuous)
+                                    .fill(colorScheme == .dark ? Color.black.opacity(0.35) : Color.white.opacity(0.82))
+                            )
+                    )
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(
+                                colorScheme == .dark ? Color.white.opacity(0.22) : Color.black.opacity(0.08),
+                                lineWidth: 0.75
+                            )
+                    )
+                    .shadow(color: Color.black.opacity(0.18), radius: 8, x: 0, y: 3)
+                    .offset(y: 34)
+                    .allowsHitTesting(false)
+                    .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .topTrailing)))
+            }
+        }
+        .zIndex(isHovered ? 30 : 0)
     }
 }
 
