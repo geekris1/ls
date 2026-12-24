@@ -660,4 +660,29 @@ final class ProximityCoreTests: XCTestCase {
         let awayMeters = calibrated.model.meters(forRSSIValue: -81.0).value
         XCTAssertGreaterThan(awayMeters, 4.0)
     }
+
+    func testAdaptiveSmoothingDampsStaticJitterWithoutDelayingRealWalk() throws {
+        var filter = SignalFilter()
+        let jitterSamples: [(TimeInterval, Int)] = [
+            (0.0, -44), (1.0, -47), (2.0, -42), (3.0, -46),
+            (4.0, -43), (5.0, -47), (6.0, -42), (7.0, -45)
+        ]
+
+        var steadyOutputs: [Double] = []
+        for (t, raw) in jitterSamples {
+            filter.record(rssi: try XCTUnwrap(RSSI(rawValue: raw)), at: t)
+            if t >= 3.0, let value = filter.filteredRSSI(at: t) {
+                steadyOutputs.append(value)
+            }
+        }
+        let spread = (steadyOutputs.max() ?? 0) - (steadyOutputs.min() ?? 0)
+        XCTAssertLessThanOrEqual(spread, 1.5, "Static +/-3 dBm jitter should be damped to <= 1.5 dBm spread, got \(spread)")
+
+        filter.record(rssi: try XCTUnwrap(RSSI(rawValue: -84)), at: 9.0)
+        filter.record(rssi: try XCTUnwrap(RSSI(rawValue: -86)), at: 10.0)
+        filter.record(rssi: try XCTUnwrap(RSSI(rawValue: -88)), at: 11.0)
+        filter.record(rssi: try XCTUnwrap(RSSI(rawValue: -88)), at: 12.0)
+        let afterWalk = try XCTUnwrap(filter.filteredRSSI(at: 12.0))
+        XCTAssertLessThanOrEqual(afterWalk, -80.0, "Real walk-away should quickly track below -80 dBm, got \(afterWalk)")
+    }
 }

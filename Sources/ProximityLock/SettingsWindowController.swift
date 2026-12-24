@@ -246,7 +246,7 @@ struct ControlCenterView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline) {
                     if let meters = coordinator.estimatedMeters {
-                        Text(String(format: "%.2f", meters))
+                        Text(String(format: "%.1f", meters))
                             .font(.system(size: 34, weight: .semibold, design: .rounded))
                             .monospacedDigit()
                         Text("m")

@@ -176,6 +176,7 @@ let tests: [(String, () throws -> Void)] = [
     ("testCalibrationModeSuppressesAutoLock", suite.testCalibrationModeSuppressesAutoLock),
     ("testLockFailureAppliesBackoffInsteadOfTightLoop", suite.testLockFailureAppliesBackoffInsteadOfTightLoop),
     ("testCalibrationConservativeAnchorKeepsDeskAndPocketInsideUnlockZone", suite.testCalibrationConservativeAnchorKeepsDeskAndPocketInsideUnlockZone),
+    ("testAdaptiveSmoothingDampsStaticJitterWithoutDelayingRealWalk", suite.testAdaptiveSmoothingDampsStaticJitterWithoutDelayingRealWalk),
 ]
 
 var passed = 0
