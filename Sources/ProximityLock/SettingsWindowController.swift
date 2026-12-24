@@ -145,8 +145,6 @@ struct ControlCenterView: View {
 
     private var headerRow: some View {
         HStack(spacing: 10) {
-            appLogoBadge
-
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(coordinator.config.targetDeviceName ?? "ProximityLock")
@@ -596,26 +594,6 @@ struct ControlCenterView: View {
                 }
             }
         }
-    }
-
-    private var appLogoBadge: some View {
-        Group {
-            if let iconImage = Self.loadBundleAppIcon() {
-                Image(nsImage: iconImage)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .frame(width: 30, height: 30)
-            }
-        }
-    }
-
-    private static func loadBundleAppIcon() -> NSImage? {
-        if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
-           let image = NSImage(contentsOf: url) {
-            return image
-        }
-        return NSApplication.shared.applicationIconImage
     }
 
     private var statusDotColor: Color {
