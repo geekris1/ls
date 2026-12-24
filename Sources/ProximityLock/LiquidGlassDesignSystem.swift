@@ -1,12 +1,30 @@
 import AppKit
 import SwiftUI
 
+enum LiquidPalette {
+    static func primaryText(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.white.opacity(0.95) : Color.black.opacity(0.90)
+    }
+
+    static func secondaryText(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.white.opacity(0.66) : Color.black.opacity(0.56)
+    }
+
+    static func tertiaryText(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.white.opacity(0.46) : Color.black.opacity(0.40)
+    }
+
+    static func divider(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.08)
+    }
+}
+
 struct WindowGlassBackdrop: NSViewRepresentable {
     let material: NSVisualEffectView.Material
     let blendingMode: NSVisualEffectView.BlendingMode
 
     init(
-        material: NSVisualEffectView.Material = .popover,
+        material: NSVisualEffectView.Material = .hudWindow,
         blendingMode: NSVisualEffectView.BlendingMode = .behindWindow
     ) {
         self.material = material
@@ -18,7 +36,7 @@ struct WindowGlassBackdrop: NSViewRepresentable {
         view.material = material
         view.blendingMode = blendingMode
         view.state = .active
-        view.isEmphasized = true
+        view.isEmphasized = false
         return view
     }
 
@@ -45,18 +63,26 @@ struct LiquidPopoverSurface<Content: View>: View {
             )
             .ignoresSafeArea()
 
+            // Optical scrim keeps glass translucent while preventing bright/dark windows behind from washing out text contrast.
+            (colorScheme == .dark
+                ? Color(red: 0.08, green: 0.09, blue: 0.11).opacity(0.76)
+                : Color(red: 0.96, green: 0.97, blue: 0.99).opacity(0.74))
+                .allowsHitTesting(false)
+                .ignoresSafeArea()
+
             LinearGradient(
                 colors: [
-                    Color.white.opacity(colorScheme == .dark ? 0.08 : 0.48),
-                    Color.white.opacity(colorScheme == .dark ? 0.01 : 0.12)
+                    Color.white.opacity(colorScheme == .dark ? 0.08 : 0.40),
+                    Color.clear
                 ],
                 startPoint: .top,
-                endPoint: .bottom
+                endPoint: UnitPoint(x: 0.5, y: 0.22)
             )
             .allowsHitTesting(false)
             .ignoresSafeArea()
 
             content
+                .foregroundColor(LiquidPalette.primaryText(colorScheme))
         }
     }
 }
@@ -79,16 +105,16 @@ struct LiquidSection<Content: View>: View {
             .background(
                 shape.fill(
                     colorScheme == .dark
-                        ? Color.white.opacity(0.085)
-                        : Color.white.opacity(0.62)
+                        ? Color.white.opacity(0.075)
+                        : Color.white.opacity(0.76)
                 )
             )
             .overlay(
                 shape.strokeBorder(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(colorScheme == .dark ? 0.24 : 0.92),
-                            Color.white.opacity(colorScheme == .dark ? 0.06 : 0.36)
+                            Color.white.opacity(colorScheme == .dark ? 0.20 : 0.95),
+                            Color.white.opacity(colorScheme == .dark ? 0.05 : 0.40)
                         ],
                         startPoint: .top,
                         endPoint: .bottom
@@ -97,7 +123,7 @@ struct LiquidSection<Content: View>: View {
                 )
             )
             .shadow(
-                color: Color.black.opacity(colorScheme == .dark ? 0.16 : 0.045),
+                color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.05),
                 radius: 8,
                 x: 0,
                 y: 3
@@ -162,8 +188,8 @@ private struct LiquidCapsuleButtonView: View {
     private var foreground: Color {
         switch role {
         case .primary: return .white
-        case .subtle: return .primary
-        case .destructive: return .red
+        case .subtle: return LiquidPalette.primaryText(colorScheme)
+        case .destructive: return Color(red: 1.0, green: 0.36, blue: 0.36)
         }
     }
 
@@ -174,8 +200,8 @@ private struct LiquidCapsuleButtonView: View {
             shape.fill(
                 LinearGradient(
                     colors: [
-                        Color.accentColor.opacity(isHovered ? 1.0 : 0.92),
-                        Color.accentColor.opacity(isHovered ? 0.88 : 0.80)
+                        Color.accentColor.opacity(isHovered ? 1.0 : 0.94),
+                        Color.accentColor.opacity(isHovered ? 0.88 : 0.82)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -184,11 +210,11 @@ private struct LiquidCapsuleButtonView: View {
         case .subtle:
             shape.fill(
                 colorScheme == .dark
-                    ? Color.white.opacity(isHovered ? 0.16 : 0.10)
-                    : Color.white.opacity(isHovered ? 0.92 : 0.72)
+                    ? Color.white.opacity(isHovered ? 0.18 : 0.11)
+                    : Color.white.opacity(isHovered ? 0.96 : 0.80)
             )
         case .destructive:
-            shape.fill(Color.red.opacity(isHovered ? 0.18 : 0.11))
+            shape.fill(Color.red.opacity(isHovered ? 0.22 : 0.14))
         }
     }
 
@@ -197,9 +223,9 @@ private struct LiquidCapsuleButtonView: View {
         case .primary:
             return Color.white.opacity(0.32)
         case .subtle:
-            return colorScheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.08)
+            return colorScheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.09)
         case .destructive:
-            return Color.red.opacity(0.24)
+            return Color.red.opacity(0.30)
         }
     }
 }
@@ -229,22 +255,22 @@ struct LiquidCircleIconButton: View {
         Button(action: action) {
             Image(systemName: systemName)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(isActive ? .white : .primary)
+                .foregroundColor(isActive ? .white : LiquidPalette.primaryText(colorScheme))
                 .frame(width: 28, height: 28)
                 .background(
                     Circle().fill(
                         isActive
                             ? Color.accentColor
                             : (colorScheme == .dark
-                                ? Color.white.opacity(isHovered ? 0.17 : 0.10)
-                                : Color.white.opacity(isHovered ? 0.92 : 0.70))
+                                ? Color.white.opacity(isHovered ? 0.18 : 0.11)
+                                : Color.white.opacity(isHovered ? 0.96 : 0.78))
                     )
                 )
                 .overlay(
                     Circle().strokeBorder(
                         isActive
                             ? Color.white.opacity(0.34)
-                            : (colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.08)),
+                            : (colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.09)),
                         lineWidth: 0.75
                     )
                 )
@@ -260,26 +286,22 @@ struct LiquidCircleIconButton: View {
             if isHovered {
                 Text(helpText)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(.primary)
+                    .foregroundColor(LiquidPalette.primaryText(colorScheme))
                     .fixedSize()
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
                     .background(
                         Capsule(style: .continuous)
-                            .fill(.regularMaterial)
-                            .overlay(
-                                Capsule(style: .continuous)
-                                    .fill(colorScheme == .dark ? Color.black.opacity(0.35) : Color.white.opacity(0.82))
-                            )
+                            .fill(colorScheme == .dark ? Color(red: 0.13, green: 0.14, blue: 0.17).opacity(0.95) : Color.white.opacity(0.96))
                     )
                     .overlay(
                         Capsule(style: .continuous)
                             .strokeBorder(
-                                colorScheme == .dark ? Color.white.opacity(0.22) : Color.black.opacity(0.08),
+                                colorScheme == .dark ? Color.white.opacity(0.20) : Color.black.opacity(0.10),
                                 lineWidth: 0.75
                             )
                     )
-                    .shadow(color: Color.black.opacity(0.18), radius: 8, x: 0, y: 3)
+                    .shadow(color: Color.black.opacity(0.24), radius: 8, x: 0, y: 3)
                     .offset(y: 34)
                     .allowsHitTesting(false)
                     .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .topTrailing)))
@@ -323,15 +345,15 @@ struct LiquidSlider: View {
                 Capsule(style: .continuous)
                     .fill(
                         colorScheme == .dark
-                            ? Color.white.opacity(0.14)
-                            : Color.black.opacity(0.10)
+                            ? Color.white.opacity(0.16)
+                            : Color.black.opacity(0.12)
                     )
                     .frame(height: 6)
 
                 Capsule(style: .continuous)
                     .fill(
                         LinearGradient(
-                            colors: [Color.accentColor.opacity(0.75), Color.accentColor],
+                            colors: [Color.accentColor.opacity(0.80), Color.accentColor],
                             startPoint: .leading,
                             endPoint: .trailing
                         )
@@ -343,9 +365,9 @@ struct LiquidSlider: View {
                     .frame(width: knobWidth, height: knobHeight)
                     .overlay(
                         Capsule(style: .continuous)
-                            .strokeBorder(Color.black.opacity(0.10), lineWidth: 0.5)
+                            .strokeBorder(Color.black.opacity(0.12), lineWidth: 0.5)
                     )
-                    .shadow(color: Color.black.opacity(isDragging ? 0.28 : 0.18), radius: isDragging ? 5 : 3, x: 0, y: 1.5)
+                    .shadow(color: Color.black.opacity(isDragging ? 0.30 : 0.20), radius: isDragging ? 5 : 3, x: 0, y: 1.5)
                     .scaleEffect(isDragging ? 1.06 : 1.0)
                     .offset(x: knobX)
                     .animation(.easeOut(duration: 0.12), value: isDragging)
@@ -396,13 +418,13 @@ struct ProximityDistanceBar: View {
                     Capsule(style: .continuous)
                         .fill(
                             colorScheme == .dark
-                                ? Color.white.opacity(0.13)
-                                : Color.black.opacity(0.08)
+                                ? Color.white.opacity(0.16)
+                                : Color.black.opacity(0.10)
                         )
                         .frame(height: 6)
 
                     Capsule(style: .continuous)
-                        .fill(Color.accentColor.opacity(0.55))
+                        .fill(Color.accentColor.opacity(0.65))
                         .frame(width: max(unlockX, 8), height: 6)
 
                     RoundedRectangle(cornerRadius: 1)
@@ -411,7 +433,7 @@ struct ProximityDistanceBar: View {
                         .offset(x: unlockX - 1)
 
                     RoundedRectangle(cornerRadius: 1)
-                        .fill(Color.primary.opacity(0.42))
+                        .fill(LiquidPalette.secondaryText(colorScheme))
                         .frame(width: 2, height: 12)
                         .offset(x: lockX - 1)
 
@@ -423,7 +445,7 @@ struct ProximityDistanceBar: View {
                                 Circle()
                                     .strokeBorder(Color.white, lineWidth: 2)
                             )
-                            .shadow(color: Color.black.opacity(0.22), radius: 3, x: 0, y: 1)
+                            .shadow(color: Color.black.opacity(0.26), radius: 3, x: 0, y: 1)
                             .offset(x: dotX - 6.5)
                             .animation(.spring(response: 0.30, dampingFraction: 0.84), value: dotX)
                     }
@@ -434,12 +456,12 @@ struct ProximityDistanceBar: View {
 
             HStack {
                 Text(String(format: "坐下解锁 ≤ %.1fm", unlockMeters))
-                    .foregroundColor(.accentColor)
+                    .foregroundColor(colorScheme == .dark ? Color(red: 0.42, green: 0.72, blue: 1.0) : .accentColor)
                 Spacer()
                 Text(String(format: "离开锁屏 ≥ %.1fm", lockMeters))
-                    .foregroundColor(.secondary)
+                    .foregroundColor(LiquidPalette.secondaryText(colorScheme))
             }
-            .font(.system(size: 11))
+            .font(.system(size: 11, weight: .medium))
             .monospacedDigit()
         }
     }

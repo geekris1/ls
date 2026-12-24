@@ -3,6 +3,7 @@ import ProximityCore
 import SwiftUI
 
 struct SetupChecklistSection: View {
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var coordinator: AppCoordinator
 
     @State private var expandedDevicePicker: Bool = false
@@ -38,7 +39,7 @@ struct SetupChecklistSection: View {
                             .font(.system(size: 13, weight: .semibold))
                         Text("按顺序完成以下 3 项即可全自动运行")
                             .font(.system(size: 11.5))
-                            .foregroundColor(.secondary)
+                            .foregroundColor(LiquidPalette.secondaryText(colorScheme))
                     }
                     Spacer()
                     if completedCount == 3 {
@@ -138,7 +139,7 @@ struct SetupChecklistSection: View {
                                 HStack {
                                     Text("允许辅助功能向锁屏界面输入密码")
                                         .font(.system(size: 11.5))
-                                        .foregroundColor(.secondary)
+                                        .foregroundColor(LiquidPalette.secondaryText(colorScheme))
                                     Spacer()
                                     Button("授权辅助功能") {
                                         coordinator.requestAccessibilityPermission()
@@ -200,7 +201,7 @@ struct SetupChecklistSection: View {
                 HStack {
                     Text("正在搜索附近设备，请保持 iPhone 蓝牙开启…")
                         .font(.system(size: 11.5))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(LiquidPalette.secondaryText(colorScheme))
                     Spacer()
                     Button("刷新") {
                         coordinator.refreshScan()
@@ -226,13 +227,13 @@ struct SetupChecklistSection: View {
                                 .frame(width: 16)
                             Text(device.displayName)
                                 .font(.system(size: 12.5, weight: isBound ? .semibold : .regular))
-                                .foregroundColor(.primary)
+                                .foregroundColor(LiquidPalette.primaryText(colorScheme))
                                 .lineLimit(1)
                             Spacer()
                             Text("\(device.lastRSSI) dBm")
                                 .font(.system(size: 11))
                                 .monospacedDigit()
-                                .foregroundColor(.secondary)
+                                .foregroundColor(LiquidPalette.secondaryText(colorScheme))
                             if isBound {
                                 Image(systemName: "checkmark.circle.fill")
                                     .font(.system(size: 12))
@@ -281,7 +282,7 @@ struct SetupChecklistSection: View {
                     .font(.system(size: 12.5, weight: .medium))
                 Text(subtitle)
                     .font(.system(size: 11))
-                    .foregroundColor(.secondary)
+                    .foregroundColor(LiquidPalette.secondaryText(colorScheme))
                     .lineLimit(1)
             }
 

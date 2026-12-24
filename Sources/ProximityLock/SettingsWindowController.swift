@@ -92,6 +92,7 @@ final class SettingsWindowController: NSWindowController {
 }
 
 struct ControlCenterView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var coordinator: AppCoordinator
     let onQuit: () -> Void
 
@@ -157,7 +158,7 @@ struct ControlCenterView: View {
                 }
                 Text(coordinator.phaseDescription)
                     .font(.system(size: 11.5))
-                    .foregroundColor(.secondary)
+                    .foregroundColor(LiquidPalette.secondaryText(colorScheme))
                     .lineLimit(1)
             }
 
@@ -203,14 +204,14 @@ struct ControlCenterView: View {
                             .monospacedDigit()
                         Text("m")
                             .font(.system(size: 15, weight: .medium, design: .rounded))
-                            .foregroundColor(.secondary)
+                            .foregroundColor(LiquidPalette.secondaryText(colorScheme))
                     } else {
                         Text("--")
                             .font(.system(size: 34, weight: .semibold, design: .rounded))
-                            .foregroundColor(.secondary)
+                            .foregroundColor(LiquidPalette.secondaryText(colorScheme))
                         Text("等待信号")
                             .font(.system(size: 12))
-                            .foregroundColor(.secondary)
+                            .foregroundColor(LiquidPalette.secondaryText(colorScheme))
                     }
 
                     Spacer()
@@ -221,7 +222,7 @@ struct ControlCenterView: View {
                             .monospacedDigit()
                         Text(coordinator.lastSampleAge.map { String(format: "%.1f 秒前更新", $0) } ?? "未收到广播")
                             .font(.system(size: 11))
-                            .foregroundColor(.secondary)
+                            .foregroundColor(LiquidPalette.secondaryText(colorScheme))
                             .monospacedDigit()
                     }
                 }
@@ -261,7 +262,7 @@ struct ControlCenterView: View {
             if coordinator.discoveredDevices.isEmpty {
                 Text("暂未发现带名称的蓝牙设备，请确认 iPhone 已开启蓝牙。")
                     .font(.system(size: 11.5))
-                    .foregroundColor(.secondary)
+                    .foregroundColor(LiquidPalette.secondaryText(colorScheme))
                     .padding(.vertical, 4)
             } else {
                 ForEach(coordinator.discoveredDevices.prefix(6)) { device in
@@ -281,13 +282,13 @@ struct ControlCenterView: View {
                                 .frame(width: 16)
                             Text(device.displayName)
                                 .font(.system(size: 12.5, weight: isBound ? .semibold : .regular))
-                                .foregroundColor(.primary)
+                                .foregroundColor(LiquidPalette.primaryText(colorScheme))
                                 .lineLimit(1)
                             Spacer()
                             Text("\(device.lastRSSI) dBm")
                                 .font(.system(size: 11))
                                 .monospacedDigit()
-                                .foregroundColor(.secondary)
+                                .foregroundColor(LiquidPalette.secondaryText(colorScheme))
                             if isBound {
                                 Image(systemName: "checkmark.circle.fill")
                                     .font(.system(size: 12))
@@ -356,7 +357,7 @@ struct ControlCenterView: View {
                                 .font(.system(size: 12.5, weight: .medium))
                             Text(String(format: "基准 %.1f dBm · 按日常坐姿点一次即可", coordinator.config.distanceModel.txPower))
                                 .font(.system(size: 11))
-                                .foregroundColor(.secondary)
+                                .foregroundColor(LiquidPalette.secondaryText(colorScheme))
                                 .monospacedDigit()
                         }
                         Spacer()
@@ -380,11 +381,11 @@ struct ControlCenterView: View {
                             .progressViewStyle(.linear)
                         Text("保持坐姿静置 5 秒，已采集 \(coordinator.calibrationSampleCount) 个信号包…")
                             .font(.system(size: 11))
-                            .foregroundColor(.secondary)
+                            .foregroundColor(LiquidPalette.secondaryText(colorScheme))
                     } else if let feedback = coordinator.calibrationFeedback {
                         Text(feedback)
                             .font(.system(size: 11))
-                            .foregroundColor(.secondary)
+                            .foregroundColor(LiquidPalette.secondaryText(colorScheme))
                     }
                 }
             }
@@ -515,11 +516,11 @@ struct ControlCenterView: View {
                     HStack {
                         Text("高级参数")
                             .font(.system(size: 12.5, weight: .medium))
-                            .foregroundColor(.primary)
+                            .foregroundColor(LiquidPalette.primaryText(colorScheme))
                         Spacer()
                         Image(systemName: showAdvanced ? "chevron.up" : "chevron.down")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(.secondary)
+                            .foregroundColor(LiquidPalette.secondaryText(colorScheme))
                     }
                     .contentShape(Rectangle())
                 }
@@ -648,7 +649,7 @@ struct ControlCenterView: View {
                 Text(valueText)
                     .font(.system(size: 12, weight: .medium))
                     .monospacedDigit()
-                    .foregroundColor(.secondary)
+                    .foregroundColor(LiquidPalette.secondaryText(colorScheme))
             }
             LiquidSlider(value: value, in: range, step: step)
         }
