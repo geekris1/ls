@@ -351,12 +351,11 @@ struct ControlCenterView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text("坐姿 1 米校准")
+                            Text("解锁基准校准")
                                 .font(.system(size: 12.5, weight: .medium))
-                            Text(String(format: "基准 %.1f dBm · 按日常坐姿点一次即可", coordinator.config.distanceModel.txPower))
+                            Text("将手机放桌前或裤兜，静置 5 秒标定桌前基准")
                                 .font(.system(size: 11))
                                 .foregroundColor(LiquidPalette.secondaryText(colorScheme))
-                                .monospacedDigit()
                         }
                         Spacer()
                         if coordinator.isCalibrating {
@@ -365,19 +364,19 @@ struct ControlCenterView: View {
                             }
                             .buttonStyle(LiquidCapsuleButtonStyle(role: .subtle, compact: true))
                         } else {
-                            Button("校准坐姿") {
+                            Button("校准基准") {
                                 coordinator.startSeatedCalibration()
                             }
                             .buttonStyle(LiquidCapsuleButtonStyle(role: .primary, compact: true))
                             .disabled(!coordinator.config.hasTargetDevice)
-                            .help("保持平时坐电脑前的姿势静置 5 秒，校准 1 米基准信号")
+                            .help("把手机放在桌前或裤兜等常用位置静置 5 秒，标定桌前解锁基准")
                         }
                     }
 
                     if coordinator.isCalibrating {
                         ProgressView(value: coordinator.calibrationProgress)
                             .progressViewStyle(.linear)
-                        Text("保持坐姿静置 5 秒，已采集 \(coordinator.calibrationSampleCount) 个信号包…")
+                        Text("保持手机在桌前或裤兜静置 5 秒，已采集 \(coordinator.calibrationSampleCount) 个信号包…")
                             .font(.system(size: 11))
                             .foregroundColor(LiquidPalette.secondaryText(colorScheme))
                     } else if let feedback = coordinator.calibrationFeedback {

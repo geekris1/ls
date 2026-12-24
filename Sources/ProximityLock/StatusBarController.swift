@@ -12,7 +12,7 @@ final class StatusBarController: NSObject {
     private let statusItem: NSStatusItem
     private let contextMenu = NSMenu()
     private let pauseResumeItem = NSMenuItem(title: "暂停监测", action: #selector(handleTogglePause), keyEquivalent: "p")
-    private let calibrateItem = NSMenuItem(title: "立即校准坐姿 (1m)", action: #selector(handleCalibrate), keyEquivalent: "k")
+    private let calibrateItem = NSMenuItem(title: "校准解锁基准", action: #selector(handleCalibrate), keyEquivalent: "k")
     private let onboardingItem = NSMenuItem(title: "权限与设备向导…", action: #selector(handleOpenOnboarding), keyEquivalent: "")
     private let openLogItem = NSMenuItem(title: "打开日志文件", action: #selector(handleOpenLogFile), keyEquivalent: "l")
     private let quitItem = NSMenuItem(title: "退出 ProximityLock", action: #selector(handleQuit), keyEquivalent: "q")
@@ -108,7 +108,7 @@ final class StatusBarController: NSObject {
             calibrateItem.title = "取消校准（\(percent)%）"
             calibrateItem.isEnabled = true
         } else {
-            calibrateItem.title = "立即校准坐姿 (1m)"
+            calibrateItem.title = "校准解锁基准"
             calibrateItem.isEnabled = coordinator.config.hasTargetDevice
         }
     }

@@ -155,8 +155,8 @@ final class AppCoordinator: ObservableObject {
         isCalibrating = true
         calibrationProgress = 0.0
         calibrationSampleCount = 0
-        calibrationFeedback = "请保持手机在日常坐姿（约 1 米内）静置 5 秒…"
-        appendEvent("开始 1 米坐姿信号校准")
+        calibrationFeedback = "请将手机放在桌前或裤兜静置 5 秒…"
+        appendEvent("开始解锁基准校准")
     }
 
     func cancelCalibration() {
@@ -166,7 +166,7 @@ final class AppCoordinator: ObservableObject {
         calibrationProgress = 0.0
         calibrationSampleCount = 0
         calibrationFeedback = "已取消校准"
-        appendEvent("已取消 1 米坐姿校准")
+        appendEvent("已取消解锁基准校准")
     }
 
     func savePassword(_ password: String) -> String? {
@@ -337,20 +337,24 @@ final class AppCoordinator: ObservableObject {
         if calibrationSession.isRunning {
             calibrationProgress = calibrationSession.progress(at: now)
             calibrationSampleCount = calibrationSession.samples.count
-            if let result = calibrationSession.finishIfReady(at: now) {
+            if let result = calibrationSession.finishIfReady(
+                at: now,
+                pathLossExponent: config.distanceModel.pathLossExponent
+            ) {
                 isCalibrating = false
                 calibrationProgress = 1.0
                 switch result {
-                case .succeeded(let txPower, let sampleCount):
+                case .succeeded(let txPower, let measuredSeatRSSI, let sampleCount):
                     updateConfig { cfg in
                         cfg.distanceModel.txPower = txPower
                     }
-                    let formatted = String(format: "%.1f dBm", txPower)
-                    calibrationFeedback = "校准完成（采样 \(sampleCount) 次），1 米基准信号：\(formatted)"
-                    appendEvent("1 米坐姿校准完成：txPower = \(formatted)（采样 \(sampleCount) 次）")
+                    let txFormatted = String(format: "%.1f dBm", txPower)
+                    let seatFormatted = String(format: "%.1f dBm", measuredSeatRSSI)
+                    calibrationFeedback = "校准完成（采样 \(sampleCount) 次），已更新桌前解锁基准"
+                    appendEvent("解锁基准校准完成：桌前采样 \(seatFormatted)，基准参数 \(txFormatted)（采样 \(sampleCount) 次）")
                 case .failedInsufficientSamples(let sampleCount):
-                    calibrationFeedback = "校准失败：5 秒内仅收到 \(sampleCount) 个信号包，请确认手机在桌边且蓝牙已开启"
-                    appendEvent("1 米坐姿校准失败：样本不足（\(sampleCount) 个）")
+                    calibrationFeedback = "校准失败：5 秒内仅收到 \(sampleCount) 个信号包，请确认手机在桌前且蓝牙已开启"
+                    appendEvent("解锁基准校准失败：样本不足（\(sampleCount) 个）")
                 }
             }
         }

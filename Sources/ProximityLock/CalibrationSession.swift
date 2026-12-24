@@ -2,11 +2,13 @@ import Foundation
 import ProximityCore
 
 enum CalibrationResult: Equatable {
-    case succeeded(calibratedTxPower: Double, sampleCount: Int)
+    case succeeded(calibratedTxPower: Double, measuredSeatRSSI: Double, sampleCount: Int)
     case failedInsufficientSamples(sampleCount: Int)
 }
 
 struct CalibrationSession {
+    static let seatedAnchorMeters: Double = 0.5
+
     let durationSeconds: TimeInterval
     let minimumSamples: Int
     private(set) var startedAt: TimeInterval?
@@ -47,7 +49,7 @@ struct CalibrationSession {
         return max(0.0, durationSeconds - (now - start))
     }
 
-    mutating func finishIfReady(at now: TimeInterval) -> CalibrationResult? {
+    mutating func finishIfReady(at now: TimeInterval, pathLossExponent: Double) -> CalibrationResult? {
         guard let start = startedAt else { return nil }
         guard (now - start) >= durationSeconds else { return nil }
 
@@ -59,8 +61,16 @@ struct CalibrationSession {
             return .failedInsufficientSamples(sampleCount: collected.count)
         }
 
-        let medianRSSI = SignalFilter.median(of: collected)
-        let model = DistanceModel(txPower: medianRSSI)
-        return .succeeded(calibratedTxPower: model.txPower, sampleCount: collected.count)
+        let sorted = collected.sorted()
+        let conservativeIndex = min(sorted.count - 1, max(0, Int(floor(Double(sorted.count - 1) * 0.35))))
+        let measuredSeatRSSI = sorted[conservativeIndex]
+
+        let anchorOffset = 10.0 * pathLossExponent * log10(Self.seatedAnchorMeters)
+        let model = DistanceModel(txPower: measuredSeatRSSI + anchorOffset, pathLossExponent: pathLossExponent)
+        return .succeeded(
+            calibratedTxPower: model.txPower,
+            measuredSeatRSSI: measuredSeatRSSI,
+            sampleCount: collected.count
+        )
     }
 }
