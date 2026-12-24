@@ -13,14 +13,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let settingsController = SettingsWindowController(coordinator: coordinator)
         self.settingsWindowController = settingsController
 
-        self.statusBarController = StatusBarController(coordinator: coordinator) { [weak settingsController] in
-            settingsController?.showAndActivate()
-        }
+        let statusBar = StatusBarController(
+            coordinator: coordinator,
+            togglePopoverAction: { [weak settingsController] button in
+                settingsController?.togglePopover(relativeTo: button)
+            },
+            openOnboardingAction: { [weak settingsController] button in
+                settingsController?.showPopover(relativeTo: button)
+            }
+        )
+        self.statusBarController = statusBar
 
         coordinator.start()
 
         if coordinator.showOnboarding || !coordinator.config.hasTargetDevice {
-            settingsController.showAndActivate()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak settingsController, weak statusBar] in
+                settingsController?.showPopover(relativeTo: statusBar?.button)
+            }
         }
     }
 

@@ -6,52 +6,57 @@ import ProximityCore
 @MainActor
 final class StatusBarController: NSObject {
     private let coordinator: AppCoordinator
-    private let openSettingsAction: () -> Void
+    private let togglePopoverAction: (NSStatusBarButton?) -> Void
+    private let openOnboardingAction: (NSStatusBarButton?) -> Void
 
     private let statusItem: NSStatusItem
-    private let menu = NSMenu()
-    private let statusInfoItem = NSMenuItem(title: "状态：初始化中", action: nil, keyEquivalent: "")
-    private let deviceInfoItem = NSMenuItem(title: "设备：未绑定", action: nil, keyEquivalent: "")
+    private let contextMenu = NSMenu()
     private let pauseResumeItem = NSMenuItem(title: "暂停监测", action: #selector(handleTogglePause), keyEquivalent: "p")
     private let calibrateItem = NSMenuItem(title: "立即校准坐姿 (1m)", action: #selector(handleCalibrate), keyEquivalent: "k")
     private let onboardingItem = NSMenuItem(title: "权限与设备向导…", action: #selector(handleOpenOnboarding), keyEquivalent: "")
-    private let settingsItem = NSMenuItem(title: "偏好设置…", action: #selector(handleOpenSettings), keyEquivalent: ",")
     private let quitItem = NSMenuItem(title: "退出 ProximityLock", action: #selector(handleQuit), keyEquivalent: "q")
 
     private var cancellables: Set<AnyCancellable> = []
 
-    init(coordinator: AppCoordinator, openSettingsAction: @escaping () -> Void) {
+    init(
+        coordinator: AppCoordinator,
+        togglePopoverAction: @escaping (NSStatusBarButton?) -> Void,
+        openOnboardingAction: @escaping (NSStatusBarButton?) -> Void
+    ) {
         self.coordinator = coordinator
-        self.openSettingsAction = openSettingsAction
+        self.togglePopoverAction = togglePopoverAction
+        self.openOnboardingAction = openOnboardingAction
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
 
-        setupMenu()
+        setupStatusButton()
+        setupContextMenu()
         bindCoordinator()
         refreshUI()
     }
 
-    private func setupMenu() {
-        statusInfoItem.isEnabled = false
-        deviceInfoItem.isEnabled = false
+    var button: NSStatusBarButton? {
+        statusItem.button
+    }
 
+    private func setupStatusButton() {
+        guard let button = statusItem.button else { return }
+        button.target = self
+        button.action = #selector(handleStatusBarClick)
+        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+    }
+
+    private func setupContextMenu() {
         pauseResumeItem.target = self
         calibrateItem.target = self
         onboardingItem.target = self
-        settingsItem.target = self
         quitItem.target = self
 
-        menu.addItem(statusInfoItem)
-        menu.addItem(deviceInfoItem)
-        menu.addItem(.separator())
-        menu.addItem(pauseResumeItem)
-        menu.addItem(calibrateItem)
-        menu.addItem(onboardingItem)
-        menu.addItem(settingsItem)
-        menu.addItem(.separator())
-        menu.addItem(quitItem)
-
-        statusItem.menu = menu
+        contextMenu.addItem(pauseResumeItem)
+        contextMenu.addItem(calibrateItem)
+        contextMenu.addItem(onboardingItem)
+        contextMenu.addItem(.separator())
+        contextMenu.addItem(quitItem)
     }
 
     private func bindCoordinator() {
@@ -94,23 +99,11 @@ final class StatusBarController: NSObject {
             }
         }
 
-        statusInfoItem.title = "状态：\(coordinator.phaseDescription)"
-
-        if let name = coordinator.config.targetDeviceName, coordinator.config.hasTargetDevice {
-            if let rssi = coordinator.filteredRSSI, let meters = coordinator.estimatedMeters {
-                deviceInfoItem.title = String(format: "设备：%@ (%.1fm / %.0f dBm)", name, meters, rssi)
-            } else {
-                deviceInfoItem.title = "设备：\(name)（等待信号…）"
-            }
-        } else {
-            deviceInfoItem.title = "设备：未绑定"
-        }
-
         pauseResumeItem.title = coordinator.isPaused ? "恢复监测" : "暂停监测"
 
         if coordinator.isCalibrating {
             let percent = Int((coordinator.calibrationProgress * 100).rounded())
-            calibrateItem.title = "取消校准（进行中 \(percent)%）"
+            calibrateItem.title = "取消校准（\(percent)%）"
             calibrateItem.isEnabled = true
         } else {
             calibrateItem.title = "立即校准坐姿 (1m)"
@@ -139,6 +132,20 @@ final class StatusBarController: NSObject {
         }
     }
 
+    @objc private func handleStatusBarClick() {
+        guard let event = NSApp.currentEvent else {
+            togglePopoverAction(statusItem.button)
+            return
+        }
+        if event.type == .rightMouseUp {
+            statusItem.menu = contextMenu
+            statusItem.button?.performClick(nil)
+            statusItem.menu = nil
+        } else {
+            togglePopoverAction(statusItem.button)
+        }
+    }
+
     @objc private func handleTogglePause() {
         coordinator.togglePause()
     }
@@ -153,11 +160,7 @@ final class StatusBarController: NSObject {
 
     @objc private func handleOpenOnboarding() {
         coordinator.reopenOnboarding()
-        openSettingsAction()
-    }
-
-    @objc private func handleOpenSettings() {
-        openSettingsAction()
+        openOnboardingAction(statusItem.button)
     }
 
     @objc private func handleQuit() {

@@ -6,7 +6,7 @@ struct WindowGlassBackdrop: NSViewRepresentable {
     let blendingMode: NSVisualEffectView.BlendingMode
 
     init(
-        material: NSVisualEffectView.Material = .hudWindow,
+        material: NSVisualEffectView.Material = .popover,
         blendingMode: NSVisualEffectView.BlendingMode = .behindWindow
     ) {
         self.material = material
@@ -29,145 +29,104 @@ struct WindowGlassBackdrop: NSViewRepresentable {
     }
 }
 
-struct LiquidWindowCanvas<Content: View>: View {
+struct LiquidPopoverSurface<Content: View>: View {
     @Environment(\.colorScheme) private var colorScheme
-    let accentTint: Color
     let content: Content
 
-    init(accentTint: Color = .accentColor, @ViewBuilder content: () -> Content) {
-        self.accentTint = accentTint
+    init(@ViewBuilder content: () -> Content) {
         self.content = content()
     }
 
     var body: some View {
         ZStack {
-            WindowGlassBackdrop(material: .hudWindow, blendingMode: .behindWindow)
-                .ignoresSafeArea()
+            WindowGlassBackdrop(
+                material: colorScheme == .dark ? .hudWindow : .popover,
+                blendingMode: .behindWindow
+            )
+            .ignoresSafeArea()
 
-            ambientRefractionLayer
-                .ignoresSafeArea()
+            LinearGradient(
+                colors: [
+                    Color.white.opacity(colorScheme == .dark ? 0.08 : 0.48),
+                    Color.white.opacity(colorScheme == .dark ? 0.01 : 0.12)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .allowsHitTesting(false)
+            .ignoresSafeArea()
 
             content
         }
     }
-
-    private var ambientRefractionLayer: some View {
-        GeometryReader { proxy in
-            let w = proxy.size.width
-            let h = proxy.size.height
-            let tintOpacity = colorScheme == .dark ? 0.14 : 0.10
-            let sheenOpacity = colorScheme == .dark ? 0.08 : 0.30
-
-            ZStack {
-                RadialGradient(
-                    colors: [accentTint.opacity(tintOpacity), .clear],
-                    center: .topLeading,
-                    startRadius: 10,
-                    endRadius: max(w, h) * 0.72
-                )
-
-                RadialGradient(
-                    colors: [Color.white.opacity(sheenOpacity), .clear],
-                    center: .topTrailing,
-                    startRadius: 8,
-                    endRadius: max(w, h) * 0.55
-                )
-
-                LinearGradient(
-                    colors: [
-                        Color.white.opacity(colorScheme == .dark ? 0.05 : 0.18),
-                        .clear,
-                        Color.black.opacity(colorScheme == .dark ? 0.16 : 0.03)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-            .allowsHitTesting(false)
-        }
-    }
 }
 
-struct GlassSurface<Content: View>: View {
+struct LiquidSection<Content: View>: View {
     @Environment(\.colorScheme) private var colorScheme
-    let cornerRadius: CGFloat
     let padding: CGFloat
     let content: Content
 
-    init(
-        cornerRadius: CGFloat = 16,
-        padding: CGFloat = 18,
-        @ViewBuilder content: () -> Content
-    ) {
-        self.cornerRadius = cornerRadius
+    init(padding: CGFloat = 14, @ViewBuilder content: () -> Content) {
         self.padding = padding
         self.content = content()
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
         content
             .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                ZStack {
-                    shape.fill(.ultraThinMaterial)
-                    shape.fill(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(colorScheme == .dark ? 0.10 : 0.42),
-                                Color.white.opacity(colorScheme == .dark ? 0.03 : 0.14)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                }
+                shape.fill(
+                    colorScheme == .dark
+                        ? Color.white.opacity(0.085)
+                        : Color.white.opacity(0.62)
+                )
             )
             .overlay(
                 shape.strokeBorder(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(colorScheme == .dark ? 0.36 : 0.78),
-                            Color.white.opacity(colorScheme == .dark ? 0.08 : 0.22),
-                            Color.white.opacity(colorScheme == .dark ? 0.18 : 0.46)
+                            Color.white.opacity(colorScheme == .dark ? 0.24 : 0.92),
+                            Color.white.opacity(colorScheme == .dark ? 0.06 : 0.36)
                         ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
+                        startPoint: .top,
+                        endPoint: .bottom
                     ),
-                    lineWidth: 1
+                    lineWidth: 0.85
                 )
             )
             .shadow(
-                color: Color.black.opacity(colorScheme == .dark ? 0.26 : 0.08),
-                radius: 16,
+                color: Color.black.opacity(colorScheme == .dark ? 0.16 : 0.045),
+                radius: 8,
                 x: 0,
-                y: 8
+                y: 3
             )
     }
 }
 
-enum GlassButtonVariant {
+enum LiquidButtonRole {
     case primary
-    case secondary
+    case subtle
     case destructive
 }
 
-struct GlassPillButtonStyle: ButtonStyle {
+struct LiquidCapsuleButtonStyle: ButtonStyle {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
 
-    let variant: GlassButtonVariant
+    let role: LiquidButtonRole
     let compact: Bool
 
-    init(variant: GlassButtonVariant = .secondary, compact: Bool = false) {
-        self.variant = variant
+    init(role: LiquidButtonRole = .subtle, compact: Bool = true) {
+        self.role = role
         self.compact = compact
     }
 
     func makeBody(configuration: Configuration) -> some View {
-        GlassPillButtonBody(
+        LiquidCapsuleButtonView(
             configuration: configuration,
-            variant: variant,
+            role: role,
             compact: compact,
             colorScheme: colorScheme,
             isEnabled: isEnabled
@@ -175,9 +134,9 @@ struct GlassPillButtonStyle: ButtonStyle {
     }
 }
 
-private struct GlassPillButtonBody: View {
+private struct LiquidCapsuleButtonView: View {
     let configuration: ButtonStyle.Configuration
-    let variant: GlassButtonVariant
+    let role: LiquidButtonRole
     let compact: Bool
     let colorScheme: ColorScheme
     let isEnabled: Bool
@@ -185,311 +144,274 @@ private struct GlassPillButtonBody: View {
     @State private var isHovered = false
 
     var body: some View {
-        let capsule = Capsule(style: .continuous)
+        let shape = Capsule(style: .continuous)
         configuration.label
-            .font(compact ? .system(size: 12, weight: .medium) : .system(size: 13, weight: .medium))
-            .foregroundColor(foregroundColor)
-            .padding(.horizontal, compact ? 12 : 16)
-            .padding(.vertical, compact ? 6 : 8)
-            .background(backgroundView(shape: capsule))
-            .overlay(
-                capsule.strokeBorder(borderGradient, lineWidth: 1)
-            )
-            .opacity(isEnabled ? 1.0 : 0.45)
+            .font(.system(size: compact ? 11.5 : 12.5, weight: .medium))
+            .foregroundColor(foreground)
+            .padding(.horizontal, compact ? 11 : 14)
+            .padding(.vertical, compact ? 5 : 7)
+            .background(background(shape: shape))
+            .overlay(shape.strokeBorder(border, lineWidth: 0.75))
+            .opacity(isEnabled ? 1.0 : 0.42)
             .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
-            .animation(.spring(response: 0.22, dampingFraction: 0.78), value: configuration.isPressed)
-            .animation(.easeOut(duration: 0.15), value: isHovered)
-            .onHover { hovering in
-                isHovered = hovering
-            }
+            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
+            .animation(.easeOut(duration: 0.14), value: isHovered)
+            .onHover { isHovered = $0 }
     }
 
-    private var foregroundColor: Color {
-        switch variant {
-        case .primary:
-            return .white
-        case .secondary:
-            return .primary
-        case .destructive:
-            return Color.red
+    private var foreground: Color {
+        switch role {
+        case .primary: return .white
+        case .subtle: return .primary
+        case .destructive: return .red
         }
     }
 
     @ViewBuilder
-    private func backgroundView(shape: Capsule) -> some View {
-        switch variant {
+    private func background(shape: Capsule) -> some View {
+        switch role {
         case .primary:
-            ZStack {
-                shape.fill(
-                    LinearGradient(
-                        colors: [
-                            Color.accentColor.opacity(isHovered ? 0.96 : 0.88),
-                            Color.accentColor.opacity(isHovered ? 0.80 : 0.72)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
+            shape.fill(
+                LinearGradient(
+                    colors: [
+                        Color.accentColor.opacity(isHovered ? 1.0 : 0.92),
+                        Color.accentColor.opacity(isHovered ? 0.88 : 0.80)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
                 )
-                shape.fill(
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.28), .clear],
-                        startPoint: .top,
-                        endPoint: .center
-                    )
-                )
-            }
-        case .secondary:
-            ZStack {
-                shape.fill(.thinMaterial)
-                shape.fill(
-                    Color.white.opacity(
-                        colorScheme == .dark
-                            ? (isHovered ? 0.14 : 0.08)
-                            : (isHovered ? 0.65 : 0.42)
-                    )
-                )
-            }
+            )
+        case .subtle:
+            shape.fill(
+                colorScheme == .dark
+                    ? Color.white.opacity(isHovered ? 0.16 : 0.10)
+                    : Color.white.opacity(isHovered ? 0.92 : 0.72)
+            )
         case .destructive:
-            ZStack {
-                shape.fill(.thinMaterial)
-                shape.fill(Color.red.opacity(isHovered ? 0.20 : 0.12))
-            }
+            shape.fill(Color.red.opacity(isHovered ? 0.18 : 0.11))
         }
     }
 
-    private var borderGradient: LinearGradient {
-        switch variant {
+    private var border: Color {
+        switch role {
         case .primary:
-            return LinearGradient(
-                colors: [Color.white.opacity(0.55), Color.white.opacity(0.14)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        case .secondary:
-            return LinearGradient(
-                colors: [
-                    Color.white.opacity(colorScheme == .dark ? 0.30 : 0.75),
-                    Color.white.opacity(colorScheme == .dark ? 0.10 : 0.28)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+            return Color.white.opacity(0.32)
+        case .subtle:
+            return colorScheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.08)
         case .destructive:
-            return LinearGradient(
-                colors: [Color.red.opacity(0.45), Color.red.opacity(0.18)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+            return Color.red.opacity(0.24)
         }
     }
 }
 
-struct LiquidSegmentedControl<Option: Hashable & Identifiable>: View {
+struct LiquidCircleIconButton: View {
     @Environment(\.colorScheme) private var colorScheme
-    let options: [Option]
-    @Binding var selection: Option
-    let title: (Option) -> String
-    let icon: (Option) -> String
+    let systemName: String
+    let helpText: String
+    let isActive: Bool
+    let action: () -> Void
 
-    @Namespace private var pillNamespace
+    @State private var isHovered = false
+
+    init(
+        systemName: String,
+        helpText: String,
+        isActive: Bool = false,
+        action: @escaping () -> Void
+    ) {
+        self.systemName = systemName
+        self.helpText = helpText
+        self.isActive = isActive
+        self.action = action
+    }
 
     var body: some View {
-        let trackShape = Capsule(style: .continuous)
-        HStack(spacing: 3) {
-            ForEach(options) { option in
-                let isSelected = option == selection
-                Button {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                        selection = option
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: icon(option))
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(title(option))
-                            .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
-                    }
-                    .foregroundColor(isSelected ? .primary : .secondary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(
-                        Group {
-                            if isSelected {
-                                Capsule(style: .continuous)
-                                    .fill(.regularMaterial)
-                                    .overlay(
-                                        Capsule(style: .continuous)
-                                            .fill(Color.white.opacity(colorScheme == .dark ? 0.14 : 0.62))
-                                    )
-                                    .overlay(
-                                        Capsule(style: .continuous)
-                                            .strokeBorder(
-                                                Color.white.opacity(colorScheme == .dark ? 0.34 : 0.82),
-                                                lineWidth: 0.9
-                                            )
-                                    )
-                                    .shadow(
-                                        color: Color.black.opacity(colorScheme == .dark ? 0.24 : 0.08),
-                                        radius: 6,
-                                        x: 0,
-                                        y: 2
-                                    )
-                                    .matchedGeometryEffect(id: "liquid-tab-pill", in: pillNamespace)
-                            }
-                        }
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(isActive ? .white : .primary)
+                .frame(width: 28, height: 28)
+                .background(
+                    Circle().fill(
+                        isActive
+                            ? Color.accentColor
+                            : (colorScheme == .dark
+                                ? Color.white.opacity(isHovered ? 0.17 : 0.10)
+                                : Color.white.opacity(isHovered ? 0.92 : 0.70))
                     )
-                    .contentShape(Capsule(style: .continuous))
-                }
-                .buttonStyle(.plain)
-            }
+                )
+                .overlay(
+                    Circle().strokeBorder(
+                        isActive
+                            ? Color.white.opacity(0.34)
+                            : (colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.08)),
+                        lineWidth: 0.75
+                    )
+                )
         }
-        .padding(3)
-        .background(
-            ZStack {
-                trackShape.fill(.ultraThinMaterial)
-                trackShape.fill(Color.black.opacity(colorScheme == .dark ? 0.22 : 0.05))
-            }
-        )
-        .overlay(
-            trackShape.strokeBorder(
-                Color.white.opacity(colorScheme == .dark ? 0.18 : 0.55),
-                lineWidth: 0.8
-            )
-        )
+        .buttonStyle(.plain)
+        .help(helpText)
+        .onHover { isHovered = $0 }
     }
 }
 
-struct StatusIndicatorBadge: View {
-    let text: String
-    let tint: Color
+struct LiquidSlider: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+
+    @State private var isDragging = false
+
+    init(value: Binding<Double>, in range: ClosedRange<Double>, step: Double) {
+        self._value = value
+        self.range = range
+        self.step = step
+    }
+
+    private var normalized: CGFloat {
+        let span = range.upperBound - range.lowerBound
+        guard span > 0 else { return 0 }
+        let ratio = (value - range.lowerBound) / span
+        return CGFloat(min(max(ratio, 0), 1))
+    }
 
     var body: some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(tint)
-                .frame(width: 7, height: 7)
-            Text(text)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(.primary)
-                .lineLimit(1)
+        GeometryReader { proxy in
+            let width = max(proxy.size.width, 1)
+            let knobWidth: CGFloat = 22
+            let knobHeight: CGFloat = 14
+            let travel = max(width - knobWidth, 1)
+            let knobX = travel * normalized
+            let fillWidth = knobX + knobWidth * 0.5
+
+            ZStack(alignment: .leading) {
+                Capsule(style: .continuous)
+                    .fill(
+                        colorScheme == .dark
+                            ? Color.white.opacity(0.14)
+                            : Color.black.opacity(0.10)
+                    )
+                    .frame(height: 6)
+
+                Capsule(style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color.accentColor.opacity(0.75), Color.accentColor],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .frame(width: max(fillWidth, 6), height: 6)
+
+                Capsule(style: .continuous)
+                    .fill(Color.white)
+                    .frame(width: knobWidth, height: knobHeight)
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(Color.black.opacity(0.10), lineWidth: 0.5)
+                    )
+                    .shadow(color: Color.black.opacity(isDragging ? 0.28 : 0.18), radius: isDragging ? 5 : 3, x: 0, y: 1.5)
+                    .scaleEffect(isDragging ? 1.06 : 1.0)
+                    .offset(x: knobX)
+                    .animation(.easeOut(duration: 0.12), value: isDragging)
+            }
+            .frame(height: 18)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { gesture in
+                        isDragging = true
+                        let x = min(max(gesture.location.x - knobWidth * 0.5, 0), travel)
+                        let ratio = Double(x / travel)
+                        let raw = range.lowerBound + ratio * (range.upperBound - range.lowerBound)
+                        let stepped = (raw / step).rounded() * step
+                        value = min(max(stepped, range.lowerBound), range.upperBound)
+                    }
+                    .onEnded { _ in
+                        isDragging = false
+                    }
+            )
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(
-            Capsule(style: .continuous)
-                .fill(tint.opacity(0.14))
-        )
-        .overlay(
-            Capsule(style: .continuous)
-                .strokeBorder(tint.opacity(0.32), lineWidth: 0.8)
-        )
+        .frame(height: 18)
     }
 }
 
-struct ProximityRangeTrack: View {
+struct ProximityDistanceBar: View {
     @Environment(\.colorScheme) private var colorScheme
 
     let currentMeters: Double?
     let unlockMeters: Double
     let lockMeters: Double
 
-    private var maxScaleMeters: Double {
+    private var maxMeters: Double {
         max(6.0, ceil((lockMeters + 1.5) * 2.0) / 2.0)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(spacing: 6) {
             GeometryReader { proxy in
                 let width = max(proxy.size.width, 1)
-                let unlockRatio = CGFloat(min(max(unlockMeters / maxScaleMeters, 0.04), 0.92))
-                let lockRatio = CGFloat(min(max(lockMeters / maxScaleMeters, unlockRatio + 0.06), 0.96))
-
-                let unlockX = width * unlockRatio
-                let lockX = width * lockRatio
-                let markerX: CGFloat? = currentMeters.map { meters in
-                    let clamped = min(max(meters / maxScaleMeters, 0.015), 0.985)
-                    return width * CGFloat(clamped)
+                let unlockX = width * CGFloat(min(max(unlockMeters / maxMeters, 0.05), 0.90))
+                let lockX = width * CGFloat(min(max(lockMeters / maxMeters, 0.12), 0.96))
+                let dotX: CGFloat? = currentMeters.map { m in
+                    width * CGFloat(min(max(m / maxMeters, 0.02), 0.98))
                 }
 
                 ZStack(alignment: .leading) {
                     Capsule(style: .continuous)
-                        .fill(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08))
-                        .frame(height: 10)
+                        .fill(
+                            colorScheme == .dark
+                                ? Color.white.opacity(0.13)
+                                : Color.black.opacity(0.08)
+                        )
+                        .frame(height: 6)
 
                     Capsule(style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [Color.green.opacity(0.65), Color.accentColor.opacity(0.55)],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
-                        .frame(width: max(unlockX, 12), height: 10)
+                        .fill(Color.accentColor.opacity(0.55))
+                        .frame(width: max(unlockX, 8), height: 6)
 
-                    Rectangle()
-                        .fill(Color.orange.opacity(0.22))
-                        .frame(width: max(width - lockX, 0), height: 10)
-                        .offset(x: lockX)
-                        .clipShape(Capsule(style: .continuous))
-
-                    thresholdTick(color: .accentColor)
+                    RoundedRectangle(cornerRadius: 1)
+                        .fill(Color.accentColor)
+                        .frame(width: 2, height: 12)
                         .offset(x: unlockX - 1)
 
-                    thresholdTick(color: .orange)
+                    RoundedRectangle(cornerRadius: 1)
+                        .fill(Color.primary.opacity(0.42))
+                        .frame(width: 2, height: 12)
                         .offset(x: lockX - 1)
 
-                    if let markerX {
+                    if let dotX {
                         Circle()
-                            .fill(markerColor)
-                            .frame(width: 16, height: 16)
+                            .fill(dotColor)
+                            .frame(width: 13, height: 13)
                             .overlay(
                                 Circle()
-                                    .strokeBorder(Color.white.opacity(0.9), lineWidth: 2)
+                                    .strokeBorder(Color.white, lineWidth: 2)
                             )
-                            .shadow(color: markerColor.opacity(0.45), radius: 6, x: 0, y: 2)
-                            .offset(x: markerX - 8)
-                            .animation(.spring(response: 0.35, dampingFraction: 0.82), value: markerX)
+                            .shadow(color: Color.black.opacity(0.22), radius: 3, x: 0, y: 1)
+                            .offset(x: dotX - 6.5)
+                            .animation(.spring(response: 0.30, dampingFraction: 0.84), value: dotX)
                     }
                 }
-                .frame(height: 20)
+                .frame(height: 16)
             }
-            .frame(height: 20)
+            .frame(height: 16)
 
             HStack {
-                Text("桌前 0m")
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
-                Spacer()
-                Text(String(format: "解锁线 %.1fm", unlockMeters))
-                    .font(.caption2)
+                Text(String(format: "坐下解锁 ≤ %.1fm", unlockMeters))
                     .foregroundColor(.accentColor)
                 Spacer()
-                Text(String(format: "锁屏线 %.1fm", lockMeters))
-                    .font(.caption2)
-                    .foregroundColor(.orange)
-                Spacer()
-                Text(String(format: "%.0fm+", maxScaleMeters))
-                    .font(.caption2)
+                Text(String(format: "离开锁屏 ≥ %.1fm", lockMeters))
                     .foregroundColor(.secondary)
             }
+            .font(.system(size: 11))
             .monospacedDigit()
         }
     }
 
-    private var markerColor: Color {
+    private var dotColor: Color {
         guard let meters = currentMeters else { return .secondary }
-        if meters <= unlockMeters {
-            return .green
-        }
-        if meters >= lockMeters {
-            return .orange
-        }
-        return .accentColor
-    }
-
-    private func thresholdTick(color: Color) -> some View {
-        RoundedRectangle(cornerRadius: 1)
-            .fill(color)
-            .frame(width: 2, height: 16)
+        return meters <= unlockMeters ? .green : .accentColor
     }
 }
