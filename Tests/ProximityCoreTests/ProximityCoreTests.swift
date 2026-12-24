@@ -428,7 +428,7 @@ final class ProximityCoreTests: XCTestCase {
             .none
         )
         XCTAssertEqual(
-            machine.step(input: makeInput(now: 4.0, filter: filter, config: config, isScreenLocked: true)),
+            machine.step(input: makeInput(now: 7.0, filter: filter, config: config, isScreenLocked: true)),
             .none
         )
         XCTAssertEqual(machine.phase, .lockedAway)

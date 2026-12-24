@@ -44,6 +44,7 @@ final class AppCoordinator: ObservableObject {
     private var lastAccessibilityCheckUptime: TimeInterval = 0
     private var lastWakeHandleUptime: TimeInterval = -10
     private var lastSuppressedReason: String?
+    private var lastLockedDiagUptime: TimeInterval = 0
     private var isStarted = false
     private(set) var isPanelVisible: Bool = false
 
@@ -500,8 +501,9 @@ final class AppCoordinator: ObservableObject {
             }
         }
 
+        let nearBucketWindow = max(signalFilter.windowSeconds, 8.0)
         let recentNearBuckets = signalFilter.distinctBucketCount(
-            since: now - signalFilter.windowSeconds,
+            since: now - nearBucketWindow,
             at: now,
             minimumRSSI: config.unlockRSSIThreshold
         )
@@ -548,7 +550,19 @@ final class AppCoordinator: ObservableObject {
 
         if phase != previousPhase {
             appendEvent("状态切换：\(Self.describe(phase: previousPhase)) → \(Self.describe(phase: phase))")
+            lastLockedDiagUptime = 0
             rescheduleTickTimerIfNeeded()
+        }
+
+        if stateMachine.phase == .lockedAway && (now - lastLockedDiagUptime) >= 4.0 {
+            lastLockedDiagUptime = now
+            let rssiText = currentFiltered.map { String(format: "%.1f dBm", $0) } ?? "无信号"
+            let ageText = currentAge.map { String(format: "%.1fs", $0) } ?? "--"
+            let thresholdText = String(format: "%.1f dBm", config.unlockRSSIThreshold)
+            let dwellText = stateMachine.nearSince.map { String(format: "%.1fs", now - $0) } ?? "0.0s"
+            appendEvent(
+                "锁屏监测：rssi=\(rssiText)（解锁线 \(thresholdText)）, age=\(ageText), buckets=\(recentNearBuckets), dwell=\(dwellText), canUnlock=\(canAttemptUnlock) (ax=\(accessibilityTrusted), pwd=\(hasStoredPassword))"
+            )
         }
 
         execute(action: action)

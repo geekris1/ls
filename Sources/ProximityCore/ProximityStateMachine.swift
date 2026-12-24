@@ -50,7 +50,7 @@ public struct ProximityStateMachine: Equatable, Sendable {
     public static let firstFailureCooldownSeconds: TimeInterval = 15.0
     public static let repeatedFailureCooldownSeconds: TimeInterval = 60.0
     public static let minimumDistinctNearBuckets: Int = 2
-    public static let maxUnlockSampleAgeSeconds: TimeInterval = 3.0
+    public static let maxUnlockSampleAgeSeconds: TimeInterval = 6.0
 
     public var config: ProximityConfig {
         didSet {
