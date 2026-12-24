@@ -104,7 +104,18 @@ cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-codesign --force --deep --sign - "${APP_DIR}"
+SIGN_IDENTITY="${CODESIGN_IDENTITY:-}"
+if [ -z "${SIGN_IDENTITY}" ]; then
+    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development:|Developer ID Application:/ { print $2; exit }')"
+fi
+
+if [ -n "${SIGN_IDENTITY}" ]; then
+    echo "Signing with stable identity: ${SIGN_IDENTITY}"
+    codesign --force --deep --sign "${SIGN_IDENTITY}" "${APP_DIR}"
+else
+    echo "No Apple Development / Developer ID certificate found; falling back to ad-hoc signing (-)"
+    codesign --force --deep --sign - "${APP_DIR}"
+fi
 codesign --verify --deep --strict "${APP_DIR}"
 
 echo "Built and signed: ${APP_DIR}"
